@@ -48,36 +48,34 @@ def multifuzzer_analyzer(
     Crash=False,
     run_name=None,
     descriptor_path=None,
+    extra_env=None,
+    fuzzer_name="MultiFuzz",
+    seed_times=None,
 ):
     # Set the environment variable for the entire process
     os.environ["FIRMREBUGGER_CONFIG"] = descriptor_path
     GHIDRA_SRC = os.environ.get("GHIDRA_SRC", None)
     if not GHIDRA_SRC:
         raise EnvironmentError(
-            "The environment variable 'GHIDRA_SRC' is not set for MultiFuzz."
+            f"The environment variable 'GHIDRA_SRC' is not set for {fuzzer_name}."
         )
     os.environ["GHIDRA_SRC"] = GHIDRA_SRC
 
     execution_times = []
     multifuzzer_env = get_multifuzz_env()
 
-    if not Crash:
-        working_folder = os.path.join(output_path, "queue")
+    if seed_times is None:
+        working_folder = os.path.join(output_path, "crashes" if Crash else "queue")
         if not os.path.isdir(working_folder):
             raise FileNotFoundError(
-                f"The 'Queue' folder does not exist at: {working_folder}"
+                f"The '{'Crashes' if Crash else 'Queue'}' folder does not exist at: {working_folder}"
             )
-    else:
-        working_folder = os.path.join(output_path, "crashes")
-        if not os.path.isdir(working_folder):
-            raise FileNotFoundError(
-                f"The 'Crashes' folder does not exist at: {working_folder}"
-            )
-    seeds = [
-        os.path.join(working_folder, seed)
-        for seed in sorted(os.listdir(working_folder))
-        if "README" not in seed
-    ]
+        seed_times = {
+            os.path.join(working_folder, seed): None
+            for seed in sorted(os.listdir(working_folder))
+            if "README" not in seed
+        }
+    seeds = list(seed_times)
 
     configured_workers = int(
         os.environ.get("MULTIFUZZ_REPLAY_WORKERS", str(get_available_cpu_count()))
@@ -112,16 +110,17 @@ def multifuzzer_analyzer(
                 "WORKDIR": workdir,
             }
         )
+        env.update(extra_env or {})
         return env
 
     def check_replay_result(result, context):
         combined_output = f"{result.stdout or ''}\n{result.stderr or ''}"
-        if result.returncode == 0:
+        if result.returncode == 0 or "panicked at" in combined_output:
             return
 
         output_tail = "\n".join(combined_output.splitlines()[-30:])
         raise RuntimeError(
-            "MultiFuzz triaging failed during replay "
+            f"{fuzzer_name} triaging failed during replay "
             f"({context}, exit code: {result.returncode}).\n"
             f"output (tail):\n{output_tail}"
         )
@@ -142,15 +141,13 @@ def multifuzzer_analyzer(
         bugs_triggered = []
         bugs_reached = []
         errors = []
-        triggered_found = False
 
         for line in stdout_lines:
-            if not triggered_found and "REACHED:" in line:
+            if "REACHED:" in line:
                 bug_id = line.split(":", 1)[1].strip()
                 if bug_id not in bugs_reached:
                     bugs_reached.append(bug_id)
             if "TRIGGERED:" in line:
-                triggered_found = True
                 bug_id = line.split(":", 1)[1].strip()
                 if bug_id not in bugs_triggered:
                     bugs_triggered.append(bug_id)
@@ -217,7 +214,9 @@ def multifuzzer_analyzer(
                     executor.submit(
                         run_multifuzz_command,
                         seed_path,
-                        get_time_input(seed_path),
+                        seed_times[seed_path]
+                        if seed_times[seed_path] is not None
+                        else get_time_input(seed_path),
                         Crash,
                     )
                     for seed_path in seeds
@@ -269,7 +268,7 @@ def multifuzzer_analyzer(
 
     if failure_exc is not None:
         print(
-            "\n[ERROR MultiFuzz Triaging] Triaging aborted due to replay error.\n"
+            f"\n[ERROR {fuzzer_name} Triaging] Triaging aborted due to replay error.\n"
             f"{progress['failure_message']}\n",
             file=sys.stderr,
             flush=True,

@@ -8,6 +8,8 @@ import {
   FileCheck,
   CircleAlert,
   LoaderCircle,
+  FolderInput,
+  RotateCcw,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -48,6 +50,8 @@ let stopTaskCallback: ((id: string) => void) | null = null;
 let queueTriagingCallback: ((id: string) => void) | null = null;
 let toggleAutoTriagingCallback: ((id: string, value: boolean) => void) | null =
   null;
+let moveTaskCallback: ((id: string) => void) | null = null;
+let retryTaskCallback: ((id: string) => void) | null = null;
 let allTasks: Task[] = [];
 
 function getRelatedTriagingJobs(task: Task): Task[] {
@@ -79,7 +83,11 @@ export function setTaskCallbacks(
   queueTriagingFn: (id: string) => void,
   toggleAutoTriagingFn: (id: string, value: boolean) => void,
   tasks: Task[],
+  moveFn?: (id: string) => void,
+  retryFn?: (id: string) => void,
 ) {
+  moveTaskCallback = moveFn ?? null;
+  retryTaskCallback = retryFn ?? null;
   deleteTaskCallback = deleteFn;
   stopTaskCallback = stopFn;
   queueTriagingCallback = queueTriagingFn;
@@ -164,9 +172,17 @@ export const tasksColumns: ColumnDef<Task>[] = [
         label: status,
         className: "bg-gray-500 text-white",
       };
+      const reasons = Object.entries(row.original.failReasons ?? {});
       return (
         <div className="w-[100px] pl-4">
           <Badge className={config.className}>{config.label}</Badge>
+          {reasons.length > 0 && (
+            <div className="mt-1 text-[10px] leading-tight text-red-500">
+              {reasons
+                .map(([reason, count]) => `${reason.replace(/_/g, " ")} ×${count}`)
+                .join(", ")}
+            </div>
+          )}
         </div>
       );
     },
@@ -199,7 +215,7 @@ export const tasksColumns: ColumnDef<Task>[] = [
     cell: ({ row, table }) => {
       const fuzzer = String(row.getValue("fuzzer"));
       const coverage =
-        fuzzer === "MultiFuzz"
+        row.original.coverage
           ? (
               table.options.meta as
                 | {
@@ -592,6 +608,26 @@ export const tasksColumns: ColumnDef<Task>[] = [
                       </DropdownMenuItem>
                     );
                   })()}
+                  {Object.keys(row.original.failReasons ?? {}).length > 0 && (
+                    <DropdownMenuItem
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        retryTaskCallback?.(row.original.id);
+                      }}
+                    >
+                      <RotateCcw className="mr-2 h-4 w-4" />
+                      Retry failed runs
+                    </DropdownMenuItem>
+                  )}
+                  <DropdownMenuItem
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      moveTaskCallback?.(row.original.id);
+                    }}
+                  >
+                    <FolderInput className="mr-2 h-4 w-4" />
+                    Move to campaign...
+                  </DropdownMenuItem>
                   <DropdownMenuSeparator />
                   <DropdownMenuItem
                     onClick={(e) => {

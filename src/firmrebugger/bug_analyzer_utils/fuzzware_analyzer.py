@@ -188,12 +188,9 @@ def fuzzware_analyzer(
     failure_exc = None
     failure_tb = None
     try:
-        if fuzzer == "GDMA":
-            replay_groups = [(None, seed_info)]
-        else:
-            replay_groups = list(
-                group_seed_info_by_config(output_path, seed_info).items()
-            )
+        replay_groups = list(
+            group_seed_info_by_config(output_path, seed_info).items()
+        )
 
         for config_path, grouped_seed_info in replay_groups:
             configured_workers = int(os.environ.get("FUZZWARE_REPLAY_WORKERS", "4"))

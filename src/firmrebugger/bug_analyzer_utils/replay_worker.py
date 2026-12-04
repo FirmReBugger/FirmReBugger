@@ -86,7 +86,10 @@ def _kill_process_group(proc: subprocess.Popen, pgid: int | None = None) -> None
         proc.wait(timeout=2)
     except subprocess.TimeoutExpired:
         proc.kill()
-        proc.wait(timeout=2)
+        try:
+            proc.wait(timeout=30)
+        except subprocess.TimeoutExpired:
+            pass
 
 
 def _send_protocol(stream, payload: dict[str, Any]) -> None:
@@ -403,7 +406,10 @@ class _NativeSlot:
             process.wait(timeout=2)
         except subprocess.TimeoutExpired:
             process.kill()
-            process.wait(timeout=2)
+            try:
+                process.wait(timeout=30)
+            except subprocess.TimeoutExpired:
+                pass
         for stream in (process.stdin, process.stdout, process.stderr):
             if stream is not None:
                 stream.close()

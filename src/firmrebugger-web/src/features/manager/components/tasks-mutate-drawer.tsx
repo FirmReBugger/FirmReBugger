@@ -96,6 +96,12 @@ const formSchema = z.object({
   runs: z.number().min(1, "Runs must be at least 1."),
   time: z.number().min(1, "Time must be at least 1 second."),
   run_name: z.string().min(1, "Run name is required."),
+  memory_gb: z
+    .string()
+    .refine(
+      (value) => value.trim() === "" || Number(value) > 0,
+      "Memory cap must be a positive number of GB, or empty for unlimited.",
+    ),
 });
 type TaskForm = z.infer<typeof formSchema>;
 
@@ -174,6 +180,9 @@ export function TasksMutateDrawer({
           runs: currentRow.runs,
           time: currentRow.time,
           run_name: currentRow.run_name,
+          memory_gb: currentRow.memoryLimit
+            ? String(currentRow.memoryLimit / 1024 ** 3)
+            : "",
         }
       : {
           fuzzer: [],
@@ -181,6 +190,7 @@ export function TasksMutateDrawer({
           runs: 1,
           time: 0,
           run_name: "",
+          memory_gb: "",
         },
   });
 
@@ -249,6 +259,10 @@ export function TasksMutateDrawer({
       const newTasks: Task[] = [];
       const jobsData: any[] = [];
       let taskIndex = 0;
+      const memoryLimit =
+        data.memory_gb.trim() === ""
+          ? null
+          : Math.round(Number(data.memory_gb) * 1024 ** 3);
 
       for (const fuzzer of selectedFuzzers) {
         for (const binary of selectedBinaries) {
@@ -258,6 +272,7 @@ export function TasksMutateDrawer({
             mode: "Fuzzing",
             benchmark: selectedBenchmark,
             fuzzer: fuzzer,
+            coverage: false,
             binary: binary,
             runs: data.runs,
             time: data.time,
@@ -271,6 +286,7 @@ export function TasksMutateDrawer({
             completedAt: undefined,
             autoQueueTriaging: true,
             triaged: false,
+            memoryLimit,
           });
 
           jobsData.push({
@@ -282,6 +298,7 @@ export function TasksMutateDrawer({
             runs: data.runs,
             mode: "Fuzzing",
             run_name: data.run_name,
+            memoryLimit,
           });
 
           taskIndex++;
@@ -870,6 +887,28 @@ export function TasksMutateDrawer({
                   <FormDescription className="text-xs">
                     Use d (days), h (hours), m (minutes), s (seconds), or just a
                     number
+                  </FormDescription>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+            <FormField
+              control={form.control}
+              name="memory_gb"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Memory cap (GB)</FormLabel>
+                  <FormControl>
+                    <Input
+                      {...field}
+                      type="number"
+                      min="0"
+                      step="any"
+                      placeholder="Unlimited"
+                    />
+                  </FormControl>
+                  <FormDescription className="text-xs">
+                    Per-run memory limit. Leave empty for unlimited.
                   </FormDescription>
                   <FormMessage />
                 </FormItem>

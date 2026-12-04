@@ -43,6 +43,7 @@ type TableMutateDrawerProps = {
   onSuccess?: (data?: any, query?: TableForm) => void;
   initialValues?: Partial<TableForm>;
   onSelectionsChange?: (values: TableForm) => void;
+  ignoreMultiRaven?: boolean;
 };
 
 const formSchema = z.object({
@@ -62,6 +63,7 @@ export function TableMutateDrawer({
   onSuccess,
   initialValues,
   onSelectionsChange,
+  ignoreMultiRaven = false,
 }: TableMutateDrawerProps) {
   const [fuzzers, setFuzzers] = useState<string[]>([]);
   const [loadingFuzzers, setLoadingFuzzers] = useState(false);
@@ -215,6 +217,7 @@ export function TableMutateDrawer({
           fuzzers: selectedFuzzers,
           report_paths: selectedReportPaths,
           selected_binaries: Object.keys(data.selectedReports),
+          ignore_multi_raven: ignoreMultiRaven,
         }),
       });
 

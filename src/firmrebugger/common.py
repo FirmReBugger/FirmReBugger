@@ -238,6 +238,10 @@ def get_fuzzer_meta(base_dir, fuzzer):
         return yaml.safe_load(f) or {}
 
 
+def fuzzer_has_coverage(base_dir, fuzzer):
+    return bool(get_fuzzer_meta(base_dir, fuzzer).get("coverage"))
+
+
 def get_working_dirs(folder_path):
     if not os.path.isdir(folder_path):
         return f"The directory '{folder_path}' does not exist."

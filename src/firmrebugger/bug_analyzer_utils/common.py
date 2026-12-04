@@ -42,7 +42,7 @@ def init_run(campaign_data, run_name):
     if run_name not in campaign_data:
         campaign_data[run_name] = []
         campaign_data[run_name].append({"ungrouped_crashes": []})
-        campaign_data[run_name].append({"multi_bugs_triggered": []})
+        campaign_data[run_name].append({"multi_raven_crashes": []})
     return campaign_data
 
 
@@ -54,6 +54,7 @@ def init_bug_info(run_data, bug_id):
             "reached": None,
             "triggered": None,
             "detected": None,
+            "detected_single": None,
             "raw_crash_data": [],
         }
     )
@@ -191,12 +192,14 @@ def periodic_printer(run_data, stop_event, progress, crash):
         sys.stdout.flush()
 
 
-# Update if mutliple bugs were triggered
-def append_to_multi_bugs_triggered(run_data, seed_path):
+def append_to_multi_raven_crashes(run_data, seed_path, ravens):
+    record = {"crash": seed_path, "ravens": list(ravens)}
     for entry in run_data:
-        if "multi_bugs_triggered" in entry:
-            entry["multi_bugs_triggered"].append(seed_path)
+        if "multi_raven_crashes" in entry:
+            if all(r["crash"] != seed_path for r in entry["multi_raven_crashes"]):
+                entry["multi_raven_crashes"].append(record)
             return run_data
+    run_data.insert(1, {"multi_raven_crashes": [record]})
     return run_data
 
 
@@ -232,6 +235,16 @@ def update_detected_time(run_data, bug_id, time):
     return run_data
 
 
+def update_detected_single_time(run_data, bug_id, time):
+    for bug in run_data:
+        if bug.get("bug_id") == bug_id:
+            current = bug.get("detected_single")
+            if current is None or (time is not None and time < current):
+                bug["detected_single"] = time
+            return run_data
+    return run_data
+
+
 # Update raw crash data for a bug
 def append_raw_crash_data(run_data, bug_id, seed_path):
     for bug in run_data:
@@ -253,13 +266,17 @@ def update_bug_data(
         bugs_reached = []
     for bug in bugs_reached:
         run_data = update_reached_time(run_data, bug, time_val)
+    bugs_triggered = list(dict.fromkeys(bugs_triggered))
+    for bug in bugs_triggered:
+        run_data = update_triggered_time(run_data, bug, time_val)
     if len(bugs_triggered) > 0:
-        run_data = update_triggered_time(run_data, bugs_triggered[0], time_val)
         if Crash:
             run_data = append_raw_crash_data(run_data, bugs_triggered[0], seed_path)
             run_data = update_detected_time(run_data, bugs_triggered[0], time_val)
+    if len(bugs_triggered) == 1 and Crash:
+        run_data = update_detected_single_time(run_data, bugs_triggered[0], time_val)
     if len(bugs_triggered) > 1 and Crash:
-        run_data = append_to_multi_bugs_triggered(run_data, seed_path)
+        run_data = append_to_multi_raven_crashes(run_data, seed_path, bugs_triggered)
     if len(bugs_triggered) == 0 and Crash:
         run_data = append_to_ungrouped_crashes(run_data, seed_path)
     return run_data

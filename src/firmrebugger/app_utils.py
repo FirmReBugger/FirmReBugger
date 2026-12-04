@@ -10,6 +10,7 @@ from lifelines import KaplanMeierFitter
 from lifelines.utils import restricted_mean_survival_time as rmst
 
 from firmrebugger.common import get_frb_base_dir, get_run_output_dir
+from firmrebugger.report_loader import load_report
 
 
 _BUG_ID_LITERAL_RE = re.compile(
@@ -381,16 +382,16 @@ def prep_upset_data(frb_reports, bug_status):
 
 
 class BugTableEntry:
-    def __init__(self, frb_report):
+    def __init__(self, frb_report, ignore_multi_raven=False):
         self.binary = ""
         self.fuzzer = ""
         self.stats = defaultdict(list)  # bug_id -> list of BugDetails
+        self.multi_raven = defaultdict(list)
         self.num_trials = None
         self.trial_time = None
 
         try:
-            with open(frb_report, "r") as f:
-                report_data = json.load(f)
+            report_data = load_report(frb_report, ignore_multi_raven)
 
             self.binary = report_data.get("Target", "Unknown")
             self.fuzzer = report_data.get("Fuzzer", "Unknown")
@@ -402,6 +403,13 @@ class BugTableEntry:
 
             for run, run_data in report_data["Campaign"].items():
                 for bug in run_data:
+                    for record in bug.get("multi_raven_crashes") or []:
+                        ravens = list(record.get("ravens") or [])
+                        crash = os.path.basename(str(record.get("crash", "")))
+                        for raven in dict.fromkeys(ravens):
+                            self.multi_raven[raven].append(
+                                {"run": run, "crash": crash, "ravens": ravens}
+                            )
                     bug_id = bug.get("bug_id")
                     if not bug_id:
                         continue
@@ -457,6 +465,7 @@ class BugTableEntry:
                     "meanDetected": self._compute_median_with_censoring(
                         [d.bug_detected for d in details]
                     ),
+                    "multiRavenCrashes": self.multi_raven.get(bug_id, []),
                 }
                 for bug_id, details in self.stats.items()
             },
@@ -486,7 +495,9 @@ class BugDetails:
         }
 
 
-def get_table_json(frb_reports, benchmark=None, selected_binaries=None):
+def get_table_json(
+    frb_reports, benchmark=None, selected_binaries=None, ignore_multi_raven=False
+):
     """
     Transform list of FRB reports into the structure expected by the frontend.
 
@@ -513,7 +524,7 @@ def get_table_json(frb_reports, benchmark=None, selected_binaries=None):
     """
     table_entries = []
     for report_path in frb_reports:
-        table_entry = BugTableEntry(report_path)
+        table_entry = BugTableEntry(report_path, ignore_multi_raven)
         table_entries.append(table_entry)
 
     binary_data = defaultdict(lambda: defaultdict(dict))
@@ -528,6 +539,7 @@ def get_table_json(frb_reports, benchmark=None, selected_binaries=None):
                 "meanTriggered": bug_stats["meanTriggered"],
                 "meanDetected": bug_stats["meanDetected"],
                 "runs": bug_stats["runs"],
+                "multiRavenCrashes": bug_stats["multiRavenCrashes"],
             }
 
     selected_binaries = list(dict.fromkeys(selected_binaries or []))

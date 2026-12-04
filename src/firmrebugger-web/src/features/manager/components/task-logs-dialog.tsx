@@ -171,7 +171,10 @@ export function TaskLogsDialog({
     }
 
     try {
-      const url = new URL(logUrl || `${API_URL}/api/tasks/logs`);
+      const url = new URL(
+        logUrl || `${API_URL}/api/tasks/logs`,
+        window.location.origin
+      );
       if (!logUrl && taskId) {
         url.searchParams.set("task_id", taskId);
       }

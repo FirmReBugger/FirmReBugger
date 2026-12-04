@@ -4,6 +4,7 @@ import { TasksDialogs } from "./components/tasks-dialogs";
 import { TasksProvider } from "./components/tasks-provider";
 import { TasksTable } from "./components/tasks-table";
 import { CpuMonitor } from "./components/cpu-monitor";
+import { EngineStatus } from "./components/engine-status";
 import { type Task } from "./data/schema";
 import { FileCheck, CircleAlert, LoaderCircle } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -65,6 +66,7 @@ export function Manager() {
           mode: job.mode,
           benchmark: job.benchmark || "FirmBench",
           fuzzer: job.fuzzer,
+          coverage: Boolean(job.coverage),
           binary: job.binary,
           runs: job.runs,
           time: job.time,
@@ -80,6 +82,8 @@ export function Manager() {
           autoQueueTriaging:
             existingTask?.autoQueueTriaging ?? job.autoQueueTriaging ?? true,
           triaged: job.triaged ?? false,
+          memoryLimit: job.memoryLimit ?? null,
+          failReasons: job.failReasons ?? {},
         };
       });
       return formattedTasks;
@@ -167,6 +171,8 @@ export function Manager() {
             </p>
           </div>
         </div>
+
+        <EngineStatus />
 
         <CpuMonitor />
 

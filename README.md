@@ -28,6 +28,14 @@ echo core | sudo tee /proc/sys/kernel/core_pattern
 sudo sh -c 'echo 524288 > /proc/sys/fs/inotify/max_user_watches && echo 8192 > /proc/sys/fs/inotify/max_user_instances'
 ```
 
+These settings reset on reboot. Check that the host is ready at any time with:
+
+```bash
+uv run frb doctor
+```
+
+It checks Docker, `core_pattern`, the inotify limits, `arm-none-eabi-objcopy`, and free disk space/inodes, and prints the command to fix anything that fails. The engine will not start runs while a check fails, and the web UI shows the same problems.
+
 ### Requirements
 
 ```bash
@@ -68,9 +76,13 @@ uv run frb build
 It is recommneded to run FirmReBugger through the webapp
 
 ```bash
-# Run the webapp
+# Run the engine and the webapp together
 uv run frb app --help
 uv run frb app -p <port>
+
+# Or run them separately (e.g. in two tmux windows) so restarting the UI never touches the engine
+uv run frb engine
+uv run frb web -p <port>
 
 # By default the app binds to 127.0.0.1 (localhost only).
 # If you are connecting from a remote machine over SSH, forward the port to your
@@ -83,6 +95,8 @@ cd src/firmrebugger-web
 npm install
 npm run build
 ```
+
+The engine owns all fuzzing/triage containers and keeps its state in `.frb/frb.db`. Stopping or restarting the engine does not stop running containers; they are picked up again on the next start. Existing results under `outputs/` are imported automatically.
 
 **Report** shows you a summary of your fuzzing campaigns with FirmReBugger.
 
@@ -131,6 +145,14 @@ uv run frb charting-tool
 $FIRMREBUGGER_BASE_DIR/outputs/<run_name>/<benchmark>-<binary>-<fuzzer>/fuzzing_logs/
 ```
 
+- Fuzzers create millions of small files. Once a job has been triaged, the engine packs each `output-XX/` folder into `output-XX.tar.zst` to free inodes (it is unpacked again automatically if you re-triage). To pack existing results:
+
+  ```bash
+  uv run frb archive paper_results -j 24   # pack one campaign, 24 folders in parallel
+  uv run frb archive -j 24                 # pack every triaged job folder under outputs/
+  uv run frb unpack paper_results/FirmBenchX-betaflight-MultiFuzz   # unpack all runs of one job folder
+  ```
+
 - If FirmReBugger refuses to start with an error about an old directory
   layout, your checkout still has data from before the folder structure
   changed (see [Folder Structure](#folder-structure)). Migrate it in place:
@@ -152,6 +174,10 @@ uv run frb bug-analyzer --help
 uv run frb charting-tool --help
 uv run frb port-layout --help
 uv run frb app --help
+uv run frb engine --help
+uv run frb web --help
+uv run frb doctor --help
+uv run frb archive --help
 ```
 
 ## Contributing to FirmReBugger
@@ -359,6 +385,10 @@ Available API functions:
 | `frb_symbolize(symbol, offset)`         | Resolve `symbol` from `symbols.txt` and add `offset` (Thumb bit stripped) |
 | `frb_add_reflection_point(addr, fn)`    | Register an introspection function at `addr`                              |
 | `frb_print_regs()`                      | Print all registers to stdout (debugging)                                 |
+
+### Crashes that fire more than one Raven
+
+One input can trigger several bugs. FirmReBugger records every Raven that fires as *triggered*, but files each crash (*detected*) under the **first** Raven that fired. That is not always the bug that caused the crash: an earlier, harmless trigger can win over the later bug that actually corrupted memory. FirmReBugger cannot decide this automatically, so it records the ambiguity instead. `frb_report.json` lists every such crash per run under `multi_raven_crashes`, with its Ravens in firing order, and the web viewer marks the affected detected counts with `*` (hover to see the order). Treat starred results as needing a manual check.
 
 ## Raven Examples
 

@@ -1,8 +1,38 @@
+import time
 import uuid
-from firmrebugger.manager import Job, prep_target_folder, finalize_job
+
+import click
+from sqlmodel import Session
+
 from firmrebugger.app_utils import check_run_name_available
-from firmrebugger.common import get_frb_base_dir, get_run_output_dir
-from firmrebugger.task import Task
+from firmrebugger.commands.doctor import report_checks
+from firmrebugger.core.config import get_settings
+from firmrebugger.core.db import get_engine, migrate, session_scope
+from firmrebugger.core.jobs import JobError, JobSpec, add_jobs, get_view, stop_job
+from firmrebugger.engine.lock import engine_running, spawn_engine, stop_spawned
+
+FINISHED = {"completed", "error", "stopped"}
+
+
+def job_status(job_id: str) -> tuple[str, float, int]:
+    with Session(get_engine()) as session:
+        view = get_view(session, job_id)
+        done = sum(r.state == "succeeded" for r in view.latest)
+        elapsed = time.time() - view.job.started_at if view.job.started_at else 0
+        return view.status, elapsed, done
+
+
+def wait_for(job_id: str, runs: int, duration: int) -> str:
+    last = None
+    while True:
+        status, elapsed, done = job_status(job_id)
+        line = f"{status}: {done}/{runs} runs done, {int(elapsed)}s of {duration}s"
+        if line != last:
+            click.echo(f"[fuzz] {line}")
+            last = line
+        if status in FINISHED:
+            return status
+        time.sleep(10)
 
 
 def fuzz(
@@ -14,71 +44,42 @@ def fuzz(
     binary=None,
 ):
     if not fuzzer or not binary:
-        raise RuntimeError("Both fuzzer and binary must be specified for fuzz")
-
-    base_dir = get_frb_base_dir()
-    print(f"[CLI fuzz] Base dir: {base_dir}, Benchmark: {benchmark}")
-
-    if not check_run_name_available(benchmark, binary, [fuzzer], fuzzing_output_name):
-        raise RuntimeError(
-            f"Output path already exists: "
-            f"{get_run_output_dir(base_dir, fuzzing_output_name, benchmark, binary, fuzzer)}"
+        raise click.ClickException("Both fuzzer and binary must be specified for fuzz")
+    migrate()
+    if not report_checks():
+        raise click.ClickException(
+            "Host checks failed; fix them before fuzzing (see above)"
         )
+    if not check_run_name_available(benchmark, binary, [fuzzer], fuzzing_output_name):
+        folder = get_settings().job_dir(fuzzing_output_name, benchmark, binary, fuzzer)
+        raise click.ClickException(f"Output path already exists: {folder}")
 
     job_id = f"cli-{benchmark}-{binary}-{fuzzer}-{uuid.uuid4().hex[:8]}"
-    job = Job(
+    spec = JobSpec(
         job_id=job_id,
         fuzzer=fuzzer,
-        duration=fuzzing_time,
+        benchmark=benchmark,
         binary=binary,
+        duration=int(fuzzing_time),
         runs=int(num_trials),
         mode="Fuzzing",
-        benchmark=benchmark,
-        progress=0,
         run_name=fuzzing_output_name,
+        autoQueueTriaging=False,
     )
-
-    # Prepare the target folder once for all runs
-    print(f"[CLI fuzz] Preparing target folder for job {job_id}...")
-    prep_target_folder(job)
-
-    final_status = None
-    for run_idx in range(1, int(num_trials) + 1):
-        run_str = str(run_idx).zfill(2)
-
-        task = Task(
-            task_id=f"{job_id}-run{run_str}",
-            job_id=job_id,
-            fuzzer=fuzzer,
-            duration=fuzzing_time,
-            binary=binary,
-            run_number=run_str,
-            mode="Fuzzing",
-            benchmark=benchmark,
-            run_name=fuzzing_output_name,
-            runs=int(num_trials),
-            core_idx=1,  # Changes later
-            container_name="tmp-name",
-        )
-
-        print(f"[CLI fuzz] Starting task {task.task_id}")
-        task.start()
-        if task.process:
-            task.process.join()
-
-        print(f"[CLI fuzz] Task {task.task_id} finished with status: {task.status}")
-        final_status = task.status
-        job.tasks.append(task)
-
-        if task.status != "completed":
-            print(
-                f"[CLI fuzz] Run {run_idx} ended with status {task.status}, stopping further runs."
-            )
-            break
-
     try:
-        finalize_job(job)
-    except Exception as e:
-        print(f"[CLI fuzz] Warning: failed to finalize job info: {e}")
+        with session_scope() as session:
+            add_jobs(session, [spec])
+    except JobError as error:
+        raise click.ClickException(str(error))
+    click.echo(f"[fuzz] Queued {job_id} ({num_trials} run(s), {fuzzing_time}s each)")
 
-    return final_status
+    spawned = None if engine_running() else spawn_engine()
+    try:
+        return wait_for(job_id, int(num_trials), int(fuzzing_time))
+    except KeyboardInterrupt:
+        click.echo("[fuzz] Stopping the job...")
+        with session_scope() as session:
+            stop_job(session, job_id)
+        return wait_for(job_id, int(num_trials), int(fuzzing_time))
+    finally:
+        stop_spawned(spawned)

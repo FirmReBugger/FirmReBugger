@@ -1,4 +1,5 @@
 import { useState, Fragment, useEffect, useRef } from "react";
+import { Switch } from "@/components/ui/switch";
 import { KaplanMeier } from "./kaplan-meier";
 import { BugDescriptionDialog } from "./bug-description-dialog";
 import { Button } from "@/components/ui/button";
@@ -37,11 +38,18 @@ interface BugEntry {
   detected: number | null;
 }
 
+interface MultiRavenCrash {
+  run: string;
+  crash: string;
+  ravens: string[];
+}
+
 interface FuzzerStats {
   meanReached: number | null;
   meanTriggered: number | null;
   meanDetected: number | null;
   runs: BugEntry[];
+  multiRavenCrashes?: MultiRavenCrash[];
 }
 
 interface BugRow {
@@ -60,7 +68,31 @@ interface TooltipState {
   y: number;
   content: { run: string; value: number | null }[];
   metric: string;
+  notes: string[];
 }
+
+const MAX_TOOLTIP_NOTES = 6;
+
+const multiRavenNotes = (bugId: string, crashes: MultiRavenCrash[] = []): string[] => {
+  const filedHere = crashes.filter((c) => c.ravens[0] === bugId);
+  const filedElsewhere = crashes.filter((c) => c.ravens[0] !== bugId);
+  const notes: string[] = [];
+  if (filedHere.length > 0) {
+    notes.push(`* ${filedHere.length} crash(es) filed here also fired other Ravens:`);
+    filedHere.slice(0, MAX_TOOLTIP_NOTES).forEach((c) =>
+      notes.push(`${c.run}: ${c.ravens.join(" → ")}`),
+    );
+    if (filedHere.length > MAX_TOOLTIP_NOTES)
+      notes.push(`… ${filedHere.length - MAX_TOOLTIP_NOTES} more`);
+  }
+  if (filedElsewhere.length > 0) {
+    const owners = Array.from(new Set(filedElsewhere.map((c) => c.ravens[0])));
+    notes.push(
+      `Also fired after another Raven in ${filedElsewhere.length} crash(es) filed under ${owners.join(", ")}`,
+    );
+  }
+  return notes;
+};
 
 const isErrorBugId = (bugId: string | undefined | null) =>
   typeof bugId === "string" && bugId.toUpperCase().startsWith("ERROR");
@@ -105,6 +137,7 @@ export function BugTable({
     y: 0,
     content: [],
     metric: "",
+    notes: [],
   });
 
   const [fuzzers, setFuzzers] = useState<string[]>([]);
@@ -118,6 +151,9 @@ export function BugTable({
       }
     });
   const initialSelectionsRef = useRef(tableFormSelections);
+  const [ignoreMultiRaven, setIgnoreMultiRaven] = useState(
+    () => localStorage.getItem("report-ignore-multi-raven") === "true",
+  );
   const [tooltipEnabled, setTooltipEnabled] = useState(true);
   const [exportDialogOpen, setExportDialogOpen] = useState(false);
   const [exportLoading, setExportLoading] = useState(false);
@@ -195,10 +231,7 @@ export function BugTable({
     onReportPathsUpdate(getSelectedReportPaths(tableFormSelections));
   }, [tableFormSelections, onReportPathsUpdate]);
 
-  useEffect(() => {
-    if (apiUrlLoading) return;
-
-    const selections = initialSelectionsRef.current;
+  const loadTable = (selections: TableForm | null, ignore: boolean) => {
     if (!selections) return;
 
     const selectedFuzzers = selections.fuzzer;
@@ -217,6 +250,7 @@ export function BugTable({
         fuzzers: selectedFuzzers,
         report_paths: selectedReportPaths,
         selected_binaries: selectedBinaries,
+        ignore_multi_raven: ignore,
       }),
     })
       .then((res) => {
@@ -243,8 +277,19 @@ export function BugTable({
       .finally(() => {
         setIsAutoFetching(false);
       });
+  };
+
+  useEffect(() => {
+    if (apiUrlLoading) return;
+    loadTable(initialSelectionsRef.current, ignoreMultiRaven);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [apiUrlLoading]);
+
+  const handleIgnoreMultiRavenChange = (value: boolean) => {
+    setIgnoreMultiRaven(value);
+    localStorage.setItem("report-ignore-multi-raven", String(value));
+    loadTable(tableFormSelections, value);
+  };
 
   const fetchBugData = (response: any) => {
     console.log("Received response:", response);
@@ -319,6 +364,7 @@ export function BugTable({
           report_paths: reportPaths,
           selected_binaries: selectedBinaries,
           fuzzers: tableFormSelections?.fuzzer || [],
+          ignore_multi_raven: ignoreMultiRaven,
         }),
       });
 
@@ -384,6 +430,7 @@ export function BugTable({
           report_paths: reportPaths,
           selected_binaries: selectedBinaries,
           fuzzers: tableFormSelections?.fuzzer || [],
+          ignore_multi_raven: ignoreMultiRaven,
         }),
       });
 
@@ -425,6 +472,7 @@ export function BugTable({
     e: React.MouseEvent,
     runs: BugEntry[],
     metric: "reached" | "triggered" | "detected",
+    notes: string[] = [],
   ) => {
     if (!tooltipEnabled) return;
 
@@ -440,6 +488,7 @@ export function BugTable({
       y: rect.top - 10,
       content,
       metric,
+      notes,
     });
   };
 
@@ -500,6 +549,7 @@ export function BugTable({
           benchmark={benchmark}
           initialValues={tableFormSelections ?? undefined}
           onSelectionsChange={(v) => setTableFormSelections(v)}
+          ignoreMultiRaven={ignoreMultiRaven}
         />
       </Card>
     );
@@ -581,6 +631,17 @@ export function BugTable({
               </CardDescription>
             </div>
             <div className="flex items-center gap-2">
+              <label
+                className="flex items-center gap-2 text-sm text-muted-foreground mr-2 cursor-pointer"
+                title="Ignore crashes that triggered more than one Raven. A bug then counts as detected only from crashes that triggered its Raven alone."
+              >
+                <Switch
+                  checked={ignoreMultiRaven}
+                  onCheckedChange={handleIgnoreMultiRavenChange}
+                  disabled={isAutoFetching}
+                />
+                Ignore multi-Raven crashes
+              </label>
               <Button
                 variant="outline"
                 size="sm"
@@ -712,6 +773,8 @@ export function BugTable({
                                     const rCount = stats ? stats.runs.filter((ru) => ru.reached !== null).length : 0;
                                     const tCount = stats ? stats.runs.filter((ru) => ru.triggered !== null).length : 0;
                                     const dCount = stats ? stats.runs.filter((ru) => ru.detected !== null).length : 0;
+                                    const detectedNotes = stats ? multiRavenNotes(bug.bugId, stats.multiRavenCrashes) : [];
+                                    const detectedAmbiguous = !!stats?.multiRavenCrashes?.some((c) => c.ravens[0] === bug.bugId);
 
                                     return (
                                       <Fragment key={fuzzer}>
@@ -757,7 +820,7 @@ export function BugTable({
                                             tooltipEnabled &&
                                             stats &&
                                             stats.runs.length > 0 &&
-                                            showTooltip(e, stats.runs, "detected")
+                                            showTooltip(e, stats.runs, "detected", detectedNotes)
                                           }
                                           onMouseLeave={() =>
                                             tooltipEnabled &&
@@ -765,6 +828,7 @@ export function BugTable({
                                           }
                                         >
                                           {stats ? (stats.meanDetected !== null ? formatValue(stats.meanDetected) : "✗") : "N/A"}
+                                          {detectedAmbiguous && <span title="Some crashes filed here also fired other Ravens">*</span>}
                                         </td>
                                       </Fragment>
                                     );
@@ -796,7 +860,7 @@ export function BugTable({
                   left: `${tooltip.x}px`,
                   top: `${tooltip.y}px`,
                   transform: "translate(-50%, -100%)",
-                  maxWidth: "250px",
+                  maxWidth: "360px",
                 }}
               >
                 <div className="font-semibold mb-1 capitalize">
@@ -815,6 +879,15 @@ export function BugTable({
                     </div>
                   ))}
                 </div>
+                {tooltip.notes.length > 0 && (
+                  <div className="mt-2 pt-2 border-t space-y-0.5 text-xs">
+                    {tooltip.notes.map((note, idx) => (
+                      <div key={idx} className="font-mono break-words">
+                        {note}
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -842,6 +915,9 @@ export function BugTable({
               </div>
               <div className="flex items-center gap-2">
                 <span className="font-semibold">D</span> = Detected
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="font-semibold">*</span> = some crashes also fired other Ravens; each crash is filed under the first Raven that fired, which may not be the bug that caused it
               </div>
 
               <div className="flex items-center gap-2">
@@ -920,6 +996,7 @@ export function BugTable({
         benchmark={benchmark}
         initialValues={tableFormSelections ?? undefined}
         onSelectionsChange={(v) => setTableFormSelections(v)}
+        ignoreMultiRaven={ignoreMultiRaven}
       />
 
       {kmBugId && (

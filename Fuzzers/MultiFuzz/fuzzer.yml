@@ -5,3 +5,4 @@ bug_prefix: MF
 # progress, and so its baked-in absolute paths (settings.json) resolve
 # correctly on the host.
 bind_mount: true
+coverage: true

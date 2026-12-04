@@ -309,9 +309,11 @@ def build_registry_report(base_dir):
     for prefix, number in documented_ids:
         all_numbers_by_prefix[prefix].add(number)
 
-    next_free = {
-        prefix: max(numbers) + 1 for prefix, numbers in all_numbers_by_prefix.items()
-    }
+    prefix_sources = _load_prefix_sources(base_dir)
+    next_free = {prefix: 1 for prefix in prefix_sources}
+    next_free.update(
+        {prefix: max(numbers) + 1 for prefix, numbers in all_numbers_by_prefix.items()}
+    )
 
     return {
         "entries": entries,
@@ -321,7 +323,7 @@ def build_registry_report(base_dir):
         "orphaned": orphaned,
         "mismatched": mismatched,
         "next_free": next_free,
-        "prefix_sources": _load_prefix_sources(base_dir),
+        "prefix_sources": prefix_sources,
     }
 
 

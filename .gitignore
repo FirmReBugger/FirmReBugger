@@ -36,3 +36,6 @@ bug_history.md
 scripts
 reports
 trace.txt
+.frb-cache
+
+/.frb/

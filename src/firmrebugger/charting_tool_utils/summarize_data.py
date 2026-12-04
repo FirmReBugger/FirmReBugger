@@ -3,6 +3,8 @@ import pandas as pd
 import numpy as np
 import argparse
 
+from firmrebugger.report_loader import load_report
+
 
 def compute_median_survival(group, duration_col, event_col):
     uncensored_times = group.loc[group[event_col] == 1, duration_col].values
@@ -16,10 +18,8 @@ def compute_median_survival(group, duration_col, event_col):
     return np.median(uncensored_times)
 
 
-def summarize_data(json_file):
-    # print(f"loading: {json_file}")
-    with open(json_file, "r") as file:
-        json_data = json.load(file)
+def summarize_data(json_file, ignore_multi_raven=False):
+    json_data = load_report(json_file, ignore_multi_raven)
 
     data = []
     total_ungrouped_crashes = []
@@ -35,7 +35,11 @@ def summarize_data(json_file):
 
     for run, trials in json_data["Campaign"].items():
         for trial in trials:
-            if "ungrouped_crashes" in trial or "multi_bugs_triggered" in trial:
+            if (
+                "ungrouped_crashes" in trial
+                or "multi_bugs_triggered" in trial
+                or "multi_raven_crashes" in trial
+            ):
                 ungrouped_get = trial.get("ungrouped_crashes")
                 if ungrouped_get is not None:
                     for crash in ungrouped_get:

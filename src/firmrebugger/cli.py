@@ -9,10 +9,8 @@ from firmrebugger.commands.bug_analyzer import run_bug_analyzer
 from firmrebugger.commands.bug_registry import run_bug_registry
 from firmrebugger.commands.build import build_fuzzers
 from firmrebugger.commands.charting_tool import run_charting_tool
-from firmrebugger.commands.fuzz import fuzz
 from firmrebugger.commands.gen_symbols import run_gen_symbols
 from firmrebugger.commands.port_layout import run_port_layout
-from firmrebugger.commands.web_app import run_app
 from firmrebugger.common import get_frb_base_dir, menu, parse_fuzzing_time
 
 
@@ -52,7 +50,13 @@ Commands:
   charting-tool   Visualizes data from FirmReBugger reports.
   gen-symbols     Generate symbols.txt from an ELF file.
   port-layout     Migrate an old folder layout to the current one.
-  app             Run the FirmReBugger web application.
+  app             Run the engine and the web application together.
+  web             Run only the web UI and API.
+  engine          Run only the engine that schedules and runs jobs.
+  doctor          Check the host is set up correctly for fuzzing.
+  archive         Pack finished run folders into .tar.zst to free inodes.
+  unpack          Unpack archived run folders back to output-XX/.
+  import          Import existing results into the FirmReBugger database.
 Note:
   It is recommended to build the FirmReBugger versions locally.
 """
@@ -114,6 +118,8 @@ def fuzz_cmd(time, num_trials, output_name):
         click.echo("No binary selected, aborting.")
         return
     binary = selected_binary[0]
+
+    from firmrebugger.commands.fuzz import fuzz
 
     status = fuzz(
         fuzzing_time_seconds,
@@ -257,22 +263,8 @@ def charting_tool():
     run_charting_tool()
 
 
-@main.command("backend")
-@click.option("--port", "-p", default=5000, help="Port for backend")
-@click.option(
-    "--host",
-    "-h",
-    default="127.0.0.1",
-    show_default=True,
-    help="Host interface to bind to",
-)
-def backend(port, host):
-    """Run the FirmReBugger backend."""
-    run_app(port, host)
-
-
-@main.command("app")
-@click.option("--port", "-p", default=5000, help="Port for backend")
+@main.command("app", help="Run the engine and the web application together.")
+@click.option("--port", "-p", default=5000, help="Port to serve on")
 @click.option(
     "--host",
     "-h",
@@ -281,5 +273,99 @@ def backend(port, host):
     help="Host interface to bind to",
 )
 def app(port, host):
-    """Run the FirmReBugger web application."""
-    run_app(port, host)
+    from firmrebugger.api.app import run_web
+    from firmrebugger.commands.doctor import report_checks
+    from firmrebugger.engine.lock import engine_running, spawn_engine, stop_spawned
+
+    if not report_checks():
+        click.echo(
+            "Runs will not start until the failed checks above are fixed "
+            "(the UI shows them too).",
+            err=True,
+        )
+    spawned = None if engine_running() else spawn_engine()
+    try:
+        run_web(port, host)
+    finally:
+        stop_spawned(spawned)
+
+
+@main.command("doctor", help="Check the host is set up correctly for fuzzing.")
+def doctor():
+    from firmrebugger.commands.doctor import run_doctor
+
+    run_doctor()
+
+
+@main.command("archive", help="Pack finished run folders into .tar.zst to free inodes.")
+@click.argument("targets", nargs=-1)
+@click.option(
+    "--include-untriaged",
+    is_flag=True,
+    help="Also pack job folders that have no frb_report.json yet.",
+)
+@click.option(
+    "--workers", "-j", default=4, show_default=True, help="Folders packed in parallel."
+)
+def archive(targets, include_untriaged, workers):
+    from firmrebugger.commands.archive import run_archive
+
+    run_archive(targets, include_untriaged, workers)
+
+
+@main.command("unpack", help="Unpack archived run folders back to output-XX/.")
+@click.argument("targets", nargs=-1)
+@click.option(
+    "--workers",
+    "-j",
+    default=4,
+    show_default=True,
+    help="Folders unpacked in parallel.",
+)
+def unpack(targets, workers):
+    from firmrebugger.commands.archive import run_unpack
+
+    run_unpack(targets, workers)
+
+
+@main.command("import", help="Import existing results into the FirmReBugger database.")
+@click.option("--force", is_flag=True, help="Re-import jobs even if unchanged.")
+def import_cmd(force):
+    from firmrebugger.core.db import migrate, session_scope
+    from firmrebugger.core.logging import setup_logging
+    from firmrebugger.storage.importer import import_legacy
+
+    setup_logging("import")
+    migrate()
+    with session_scope() as session:
+        stats = import_legacy(session, force=force)
+    click.echo(
+        f"Imported {stats.imported}, updated {stats.updated}, unchanged {stats.unchanged}, "
+        f"skipped {stats.skipped_native} native, {len(stats.invalid)} invalid."
+    )
+    for problem in stats.invalid:
+        click.echo(f"  invalid: {problem}", err=True)
+
+
+@main.command("web", help="Run the new FirmReBugger web UI and API.")
+@click.option("--port", "-p", default=5000, help="Port to serve on")
+@click.option(
+    "--host",
+    "-h",
+    default="127.0.0.1",
+    show_default=True,
+    help="Host interface to bind to",
+)
+def web(port, host):
+    from firmrebugger.api.app import run_web
+
+    run_web(port, host)
+
+
+@main.command(
+    "engine", help="Run the FirmReBugger engine that schedules and runs jobs."
+)
+def engine():
+    from firmrebugger.engine.main import run_engine
+
+    run_engine()
