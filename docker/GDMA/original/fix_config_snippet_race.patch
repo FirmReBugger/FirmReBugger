@@ -1,0 +1,47 @@
+--- a/fuzzware_pipeline/util/config.py	2026-11-02 05:19:52.037946193 +0000
++++ b/fuzzware_pipeline/util/config.py	2026-11-02 05:20:03.725932467 +0000
+@@ -1,6 +1,7 @@
+ import copy
+ import os
+ import re
++import time
+ from os.path import isfile
+ 
+ import yaml
+@@ -75,8 +76,26 @@
+ 
+     return res
+ 
++# The config snippet observer fires on file creation, so the modeling worker
++# may still be writing the snippet when we get here (seen on loaded single-core
++# runs, where EVENT_MIN_WAIT is not always enough). Wait for it to be complete
++# instead of crashing the pipeline or merging an empty model set.
++SNIPPET_READ_ATTEMPTS = 20
++SNIPPET_READ_DELAY = 0.5
++
+ def merge_config_file_into(target_config_path, other_config_path):
+-    additional_config = load_config_shallow(other_config_path)
++    additional_config = {'mmio_models': {}}
++    for _ in range(SNIPPET_READ_ATTEMPTS):
++        try:
++            additional_config = load_config_shallow(other_config_path)
++        except yaml.YAMLError:
++            additional_config = {'mmio_models': {}}
++        if additional_config['mmio_models']:
++            break
++        time.sleep(SNIPPET_READ_DELAY)
++    else:
++        logger.warning(f"Config snippet {other_config_path} still empty after waiting, skipping it")
++        return
+     update_config_file(target_config_path, [additional_config['mmio_models']])
+ 
+ def update_config_file(config_filename, model_entries):
+@@ -130,7 +149,7 @@
+ def load_config_shallow(config_filename):
+     if isfile(config_filename):
+         with open(config_filename, "r") as config_file:
+-            config_dict = yaml.safe_load(config_file.read())
++            config_dict = yaml.safe_load(config_file.read()) or {}
+     else:
+         config_dict = {}
+ 

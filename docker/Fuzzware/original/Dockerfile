@@ -18,7 +18,8 @@ RUN useradd -l -u $USERID -d /home/user user && \
 FROM fuzzware-base AS fuzzware-modeling
 USER user
 # Install requirements first (from the repo)
-RUN git clone https://github.com/fuzzware-fuzzer/fuzzware.git /tmp/fuzzware
+RUN git clone https://github.com/fuzzware-fuzzer/fuzzware.git /tmp/fuzzware && \
+    git -C /tmp/fuzzware checkout e43dfbd38185ef4a374e1e9a6c9d930a9cc40653
 RUN grep -q '^pycparser==2.21$' /tmp/fuzzware/modeling/requirements.txt || echo 'pycparser==2.21' >> /tmp/fuzzware/modeling/requirements.txt
 RUN python3 -m virtualenv --python=/usr/bin/python3 $WORKON_HOME/fuzzware-modeling && \
     . $WORKON_HOME/fuzzware-modeling/bin/activate && \

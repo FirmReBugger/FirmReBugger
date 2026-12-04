@@ -23,6 +23,7 @@ WORKDIR $FUZZER
 RUN git clone https://github.com/Ember-IO/Ember-IO-Fuzzing.git Ember-IO-Fuzzing
 WORKDIR $FUZZER/Ember-IO-Fuzzing
 ENV EMBER_BASE_DIR=$FUZZER/Ember-IO-Fuzzing
+RUN git checkout 1fbaf16eedfa3e4056906c939e920604a5bd5729
 
 RUN git submodule update --init
 WORKDIR AFLplusplus

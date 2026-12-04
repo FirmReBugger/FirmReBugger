@@ -30,7 +30,8 @@ ENV LD_LIBRARY_PATH="/home/user/.cargo/bin/"
 # get hoedur + add eval patches
 ENV FUZZER=/home/user/hoedur
 RUN git clone https://github.com/fuzzware-fuzzer/hoedur.git $FUZZER/
-RUN git clone https://github.com/fuzzware-fuzzer/hoedur-experiments.git         $FUZZER/hoedur-experiments 
+RUN git clone https://github.com/fuzzware-fuzzer/hoedur-experiments.git $FUZZER/hoedur-experiments && \
+    git -C $FUZZER/hoedur-experiments checkout 2babc78b72b1331b3122c11f170e9367132b8aa2
 WORKDIR $FUZZER
 RUN git checkout a021fd064e5d831a427a25b17975779eef05c45b
 RUN git am $FUZZER/hoedur-experiments/scripts/hoedur/patches/dict/0001-enable-dictionary.patch

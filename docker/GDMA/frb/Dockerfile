@@ -27,6 +27,8 @@ COPY --chown=user docker/GDMA/frb/frb_patches/firmrebugger.c qemu/include/qemu/f
 COPY --chown=user docker/GDMA/frb/frb_patches/firmrebugger.h qemu/include/qemu/firmrebugger.h
 COPY --chown=user docker/GDMA/frb/frb_patches/frb_GDMA.patch .
 RUN patch -p1 < frb_GDMA.patch
+COPY --chown=user docker/Fuzzware/frb/frb_patches/install_persistent_worker.py /tmp/install_persistent_worker.py
+RUN python3 /tmp/install_persistent_worker.py $FUZZER/emulator
 COPY --from=tcc-build /tinycc $FUZZER/tinycc
 WORKDIR $FUZZER/emulator
 
@@ -41,6 +43,7 @@ RUN make -C $FUZZER/emulator/harness/fuzzware_harness/native clean all
 USER root
 RUN pip3 install -e $FUZZER/emulator/harness && \
 pip3 install -e $FUZZER/pipeline
+COPY --chown=user docker/Fuzzware/frb/frb_patches/persistent_worker.py $FUZZER/emulator/harness/fuzzware_harness/persistent_worker.py
 
 # ---- Install FirmReBugger ----
 USER user
@@ -53,4 +56,5 @@ WORKDIR /home/user/firmrebugger/target
 
 # ---- Final Setup ----
 ENV FIRMREBUGGER_BASE_DIR=/home/user/firmrebugger
+ENV FRB_REPLAY_WORKER_COMMAND="/usr/bin/python3 -m fuzzware_harness.persistent_worker"
 ENTRYPOINT ["uv", "run", "frb", "bug-analyzer", "."]

@@ -20,17 +20,20 @@ RUN useradd -l -u $USERID -d /home/user user && \
 
 WORKDIR /opt
 RUN git config --global core.longpaths true && \
-    git clone https://github.com/IoTS-P/AFLplusplus.git
+    git clone https://github.com/IoTS-P/AFLplusplus.git && \
+    git -C AFLplusplus checkout a4c0cda509ba051c28e0321a4e0a7fc299191068
 
 WORKDIR /opt/AFLplusplus
 RUN make || exit 1
 RUN make install || exit 1
 
 WORKDIR /opt/AFLplusplus/unicorn_mode
-RUN git clone https://github.com/IoTS-P/unicornafl.git
+RUN git clone https://github.com/IoTS-P/unicornafl.git && \
+    git -C unicornafl checkout c0cdb43edcd12ca25524b024bb975576705795c5
 
 WORKDIR /opt/AFLplusplus/unicorn_mode/unicornafl
-RUN git clone https://github.com/IoTS-P/unicorn.git
+RUN git clone https://github.com/IoTS-P/unicorn.git && \
+    git -C unicorn checkout 344b736ff175cbafd54ea0ecffdcf31478b667f7
 
 
 RUN cp ../../include/config.h ./include && \
@@ -53,7 +56,8 @@ RUN rm -rf build_python && \
 
 RUN echo "[+] Success to build AFL!"
 
-RUN git clone https://github.com/IoTS-P/SEmu-Fuzz.git $FUZZER/build/SEmu-Fuzz
+RUN git clone https://github.com/IoTS-P/SEmu-Fuzz.git $FUZZER/build/SEmu-Fuzz && \
+    git -C $FUZZER/build/SEmu-Fuzz checkout b6e381d8a9ffc2738450ec53b72effee85a9cb4d
 
 RUN chown -R user:user /home/user
 

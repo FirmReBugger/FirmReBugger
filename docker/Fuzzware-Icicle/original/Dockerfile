@@ -27,6 +27,7 @@ FROM fuzzware-icicle-base AS fuzzware-icicle-modeling
 USER user
 RUN git clone https://github.com/icicle-emu/fuzzware.git/ /tmp/fuzzware-icicle
 WORKDIR /tmp/fuzzware-icicle
+RUN git checkout 149ca48df9ba74bd4c4049e6bdb07d83634c3f24
 RUN git submodule update --init --recursive
 RUN python3 -m virtualenv --python=/usr/bin/python3 $WORKON_HOME/fuzzware-modeling && \
     . $WORKON_HOME/fuzzware-modeling/bin/activate && \
@@ -39,6 +40,7 @@ FROM fuzzware-icicle-base AS fuzzware-icicle
 USER user
 RUN git clone https://github.com/icicle-emu/fuzzware.git/ $FUZZER/repo
 WORKDIR $FUZZER/repo
+RUN git checkout 149ca48df9ba74bd4c4049e6bdb07d83634c3f24
 RUN git submodule update --init --recursive
 RUN pip3 install -r $FUZZER/repo/pipeline/requirements.txt -r $FUZZER/repo/emulator/requirements.txt
 RUN pip3 install 'rq==1.14' 'capstone==5.0.3' 'six' 'protobuf<4.21'
@@ -60,7 +62,8 @@ RUN pip3 install -e $FUZZER/repo/emulator/harness && \
     pip3 install -e $FUZZER/repo/pipeline && \
     pip3 install watchdog
 
-RUN git clone https://github.com/icicle-emu/ghidra.git $FUZZER/ghidra
+RUN git clone https://github.com/icicle-emu/ghidra.git $FUZZER/ghidra && \
+    git -C $FUZZER/ghidra checkout 50230050fa58bd40d5a96cab9c167fc55bc92a76
 # Finally copy the modeling venv
 COPY --chown=user --from=fuzzware-icicle-modeling $WORKON_HOME/ $WORKON_HOME/
 

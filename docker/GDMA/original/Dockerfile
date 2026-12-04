@@ -24,9 +24,14 @@ ENV LD_LIBRARY_PATH="/home/user/.cargo/bin/"
 FROM fuzzware-base AS fuzzware-modeling
 USER root
 # First copy and install requirements
-RUN git clone -b DMA --recurse-submodules https://github.com/fuzzware-fuzzer/fuzzware.git /tmp/fuzzware
+RUN git clone -b DMA https://github.com/fuzzware-fuzzer/fuzzware.git /tmp/fuzzware && \
+    git -C /tmp/fuzzware checkout f5979d009f18ce0069c7e57c9f557766b5f977c8 && \
+    git -C /tmp/fuzzware submodule update --init --recursive
 RUN grep -q '^pycparser==2.21$' /tmp/fuzzware/modeling/requirements.txt || echo 'pycparser==2.21' >> /tmp/fuzzware/modeling/requirements.txt
-# f5979d009f18ce0069c7e57c9f557766b5f977c8 is the commit
+# Wait for config snippets to be fully written before merging them; the
+# pipeline otherwise crashes on a half-written snippet under load.
+COPY docker/GDMA/original/fix_config_snippet_race.patch /tmp/
+RUN patch -d /tmp/fuzzware/pipeline -p1 < /tmp/fix_config_snippet_race.patch
 
 RUN cp /tmp/fuzzware/modeling/requirements.txt /requirements-modeling.txt
 RUN python3 -m virtualenv --python=/usr/bin/python3 $WORKON_HOME/fuzzware-modeling && \

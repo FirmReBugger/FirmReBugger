@@ -23,6 +23,7 @@ USER user
 # Install requirements first (from the repo)
 RUN git clone https://github.com/SplITS-Fuzzer/SplITS.git /tmp/splits
 WORKDIR /tmp/splits
+RUN git checkout b78f98a32196fd0ee4eba8035c880967737a1b29
 RUN git submodule update --init --recursive
 RUN sed -i 's/^protobuf<=3\.20\.\*/protobuf<3.21/' /tmp/splits/fuzzware/modeling/requirements.txt
 RUN python3 -m virtualenv --python=/usr/bin/python3 $WORKON_HOME/fuzzware-modeling && \
@@ -37,6 +38,7 @@ USER user
 # Clone the source code from GitHub
 RUN git clone https://github.com/SplITS-Fuzzer/SplITS.git $FUZZER/repo
 WORKDIR $FUZZER/repo
+RUN git checkout b78f98a32196fd0ee4eba8035c880967737a1b29
 RUN git submodule update --init --recursive
 RUN sed -i 's/^PyYAML.*/PyYAML<6.0,>=5.3/' $FUZZER/repo/fuzzware/pipeline/requirements.txt \
  && sed -i 's/^PyYAML.*/PyYAML<6.0,>=5.3/' $FUZZER/repo/fuzzware/emulator/requirements.txt

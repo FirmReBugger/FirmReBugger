@@ -28,6 +28,7 @@ ENV FUZZER=/home/user/multifuzz
 WORKDIR $FUZZER
 RUN git clone https://github.com/MultiFuzz/MultiFuzz MultiFuzz
 WORKDIR $FUZZER/MultiFuzz
+RUN git checkout 44d0cc5df781ccba0cfb805814abe60655eb3334
 RUN git submodule update --init --recursive
 RUN git submodule update --init ghidra
 RUN cargo build --release
