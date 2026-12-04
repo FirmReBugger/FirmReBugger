@@ -71,11 +71,6 @@ void BUG_MF03() {
     }
 }
 
-void strex() {
-    report_reached("ERROR:strex");
-    report_detected_triggered("ERROR:strex");
-}
-
 void register_reflection_points() {
     frb_add_reflection_point(0x00084336, BUG_FW30);
     frb_add_reflection_point(0x00080b12, BUG_FW31);
@@ -83,5 +78,4 @@ void register_reflection_points() {
     frb_add_reflection_point(0x00081d6c, BUG_MF02);
     frb_add_reflection_point(0x00080f30, BUG_S02);
     frb_add_reflection_point(0x00080f38, BUG_MF03);
-    frb_add_reflection_point(0x0008405e, strex);
 }

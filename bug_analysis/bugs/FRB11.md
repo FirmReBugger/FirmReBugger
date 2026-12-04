@@ -10,7 +10,8 @@ summary: Shell cursor calculations divide by an unvalidated terminal width, and 
 
 # Bug Description
 
-`shell_multiline_data_calc` uses `cons->terminal_wid` as the divisor for
+`shell_multiline_data_calc` and the row-span helper
+`row_span_with_buffer_offsets_get` use `cons->terminal_wid` as the divisor for
 cursor row and column calculations without checking it for zero. The terminal
 resize response parser assigns a reported horizontal position directly to this
 field, so a zero-width response can reach the division.

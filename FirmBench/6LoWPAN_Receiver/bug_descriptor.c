@@ -27,14 +27,6 @@ void BUG_FP_FW36() {
     }
 }
 
-void BUG_FP_FW36_2() {
-    report_reached("FP_FW36");
-    //Unchecked error handler in spi_init causing Null Pointer Dereference
-    if (reg_state[3] == 0) {
-        report_detected_triggered("FP_FW36");
-    }
-}
-
 void BUG_FP_E04() {
     report_reached("FP_E04");
     //SERCOM0 intilialization race (FP)
@@ -56,14 +48,14 @@ void BUG_MF17() {
 void BUG_FP_MF18() {
     report_reached("FP_MF18");
     //(FP) Unbounded recursion when obtaining clock rate
-    if (reg_state[13] > 0x2000518F || reg_state[13] < 0x20003190 ) {
+    if (reg_state[13] < 0x20003190) {
         report_detected_triggered("FP_MF18");
     }
 }
 
 void register_reflection_points() {
     frb_add_reflection_point(0x000012f8, BUG_FP_FW36);
-    frb_add_reflection_point(0x00001356, BUG_FP_FW36_2);
+    frb_add_reflection_point(0x00001356, BUG_FP_FW36);
     frb_add_reflection_point(0x000011e6, BUG_FP_E04);
     frb_add_reflection_point(0x00004806, BUG_MF17);
     frb_add_reflection_point(0x00001c06, BUG_FP_MF18);

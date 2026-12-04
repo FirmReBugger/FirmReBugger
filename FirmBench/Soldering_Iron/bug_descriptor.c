@@ -30,24 +30,57 @@ void BUG_FP_I02() {
     report_reached("FP_I02");
     // drawHeatSymbol divides its uint8_t input by 12, then computes 10-value.
     // Inputs >= 132 wrap that lower rectangle bound; the only callers pass the
-    // getTipPWM result, which setTipPWM clamps to 100.
     if (reg_state[1] >= 132) {
         report_detected_triggered("FP_I02");
     }
 }
 
+static uint32_t call_buf;
+static bool call_buf_valid;
+
+static void clear_expired_i2c_ptr(void) {
+    expired_read_valid = false;
+    expired_write_valid = false;
+    call_buf_valid = false;
+}
+
+void HAL_I2C_Mem_Read_entry() {
+    clear_expired_i2c_ptr();
+}
+
+void HAL_I2C_Mem_Write_entry() {
+    clear_expired_i2c_ptr();
+}
+
+void HAL_I2C_Mem_set_buffer() {
+    call_buf = reg_state[2];
+    call_buf_valid = true;
+}
+
+static bool call_left_own_ptr(uint32_t ptr) {
+    return call_buf_valid && ptr - call_buf <= 64u;
+}
+
 void HAL_I2C_Mem_Read_ret(){
     report_reached("FP_FW19");
-    expired_read_ptr = frb_mem_read(0x200030cc, 4);
-    expired_read_valid = true;
-    expired_write_valid = false;
+    uint32_t ptr = frb_mem_read(0x200030cc, 4);
+    if (call_left_own_ptr(ptr)) {
+        expired_read_ptr = ptr;
+        expired_read_valid = true;
+        expired_write_valid = false;
+    }
+    call_buf_valid = false;
 }
 
 void HAL_I2C_Mem_Write_ret(){
     report_reached("FP_H01");
-    expired_write_ptr = frb_mem_read(0x200030cc, 4);
-    expired_write_valid = true;
-    expired_read_valid = false;
+    uint32_t ptr = frb_mem_read(0x200030cc, 4);
+    if (call_left_own_ptr(ptr)) {
+        expired_write_ptr = ptr;
+        expired_write_valid = true;
+        expired_read_valid = false;
+    }
+    call_buf_valid = false;
 }
 
 static void check_expired_i2c_ptr(void) {
@@ -68,18 +101,12 @@ void check_I2C_ITError() {
 }
 
 void check_I2C_MasterReceive_RXNE() {
-    check_expired_i2c_ptr();
+    if (frb_mem_read(0x200030e5, 1) == 0x22) {
+        check_expired_i2c_ptr();
+    }
 }
 
 void check_I2C_MasterReceive_BTF () {
-    check_expired_i2c_ptr();
-}
-
-void check_I2C_MasterTransmit_BTF() {
-    check_expired_i2c_ptr();
-}
-
-void check_I2C_MasterTransmit_TXE(){
     check_expired_i2c_ptr();
 }
 
@@ -94,14 +121,16 @@ void underflow1() {
 
 void register_reflection_points() {
     frb_add_reflection_point(0x08000edc, BUG_FP_I02);
+    frb_add_reflection_point(0x0800c56c, HAL_I2C_Mem_Read_entry);
+    frb_add_reflection_point(0x0800c358, HAL_I2C_Mem_Write_entry);
+    frb_add_reflection_point(0x0800c402, HAL_I2C_Mem_set_buffer);
+    frb_add_reflection_point(0x0800c616, HAL_I2C_Mem_set_buffer);
     frb_add_reflection_point(0x0800c9b0, HAL_I2C_Mem_Read_ret);
     frb_add_reflection_point(0x0800c560, HAL_I2C_Mem_Write_ret);
     frb_add_reflection_point(0x0800b0c0, check_I2C_ITError);
     frb_add_reflection_point(0x0800b022, check_I2C_ITError);
     frb_add_reflection_point(0x0800bdec, check_I2C_MasterReceive_RXNE);
     frb_add_reflection_point(0x0800bf2e, check_I2C_MasterReceive_BTF);
-    frb_add_reflection_point(0x0800bd02, check_I2C_MasterTransmit_BTF);
-    frb_add_reflection_point(0x0800bb10, check_I2C_MasterTransmit_TXE);
     frb_add_reflection_point(0x0800c79e, underflow1);
     frb_add_reflection_point(0x0800c7f0, underflow1);
     frb_add_reflection_point(0x0800c820, underflow1);

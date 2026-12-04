@@ -44,22 +44,22 @@ static void on_CVE_2021_3319_src(void) {
 /* CVE-2021-3320: an ACK has passed validation and scanning checks and is
  * about to fall through the data-frame receive path. */
 static void on_CVE_2021_3320(void) {
-  report_reached("FW62");
+  report_reached("FW50");
   if (reg_state[3] == 2) {
-    report_detected_triggered("FW62");
+    report_detected_triggered("FW50");
   }
 }
 
 /* CVE-2021-3321: fragment_add_to_cache() is about to accept a fragment whose
  * buffer is shorter than its four-byte FRAG1 or five-byte FRAGN header. */
 static void on_CVE_2021_3321(void) {
-  report_reached("FW63");
+  report_reached("FW51");
 
   uint32_t type = reg_state[2];
   uint32_t frag = reg_state[10];
   uint32_t len = frb_mem_read(frag + 0x0c, 2);
   if ((type == 0xc0 && len < 4) || (type == 0xe0 && len < 5)) {
-    report_detected_triggered("FW63");
+    report_detected_triggered("FW51");
   }
 }
 
@@ -67,26 +67,26 @@ static void on_CVE_2021_3321(void) {
  * with the input pkt.  The following ownership transfer therefore clears
  * the same pkt->buffer it just assigned. */
 static void on_CVE_2021_3322(void) {
-  report_reached("FW64");
+  report_reached("FW52");
 
   uint32_t cache = reg_state[4];
   uint32_t pkt = reg_state[5];
   uint32_t cached_pkt = frb_mem_read(cache + 0x30, 4);
   if (cached_pkt == pkt) {
-    report_detected_triggered("FW64");
+    report_detected_triggered("FW52");
   }
 }
 
 /* CVE-2021-3323: compressed_hdr_size is complete in r4 on both IPHC paths;
  * r6 is pkt->buffer.  Pulling a larger header underflows net_buf::len. */
 static void on_CVE_2021_3323(void) {
-  report_reached("FW65");
+  report_reached("FW53");
 
   uint32_t compressed_hdr_size = reg_state[4];
   uint32_t net_buf = reg_state[6];
   uint32_t len = frb_mem_read(net_buf + 0x0c, 2);
   if (compressed_hdr_size > len) {
-    report_detected_triggered("FW65");
+    report_detected_triggered("FW53");
   }
 }
 

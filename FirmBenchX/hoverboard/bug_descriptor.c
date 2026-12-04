@@ -40,15 +40,15 @@ void FRB39() {
 void FP_FRB46() {
     report_reached("FP_FRB46");
     // The STM32F103RC aliases its 256 KiB boot Flash at 0x00000000.
-    if (reg_state[3] < 0x00040000) {
+    if (reg_state[3] + reg_state[4] < 0x00040000) {
         report_detected_triggered("FP_FRB46");
     }
 }
 
-void FP_FRB70() {
-    report_reached("FP_FRB70");
+void FRB70() {
+    report_reached("FRB70");
     if (reg_state[3] == 0) {
-        report_detected_triggered("FP_FRB70");
+        report_detected_triggered("FRB70");
     }
 }
 
@@ -57,5 +57,5 @@ void register_reflection_points() {
     frb_add_reflection_point(0x0800b7a4, FRB39);
     frb_add_reflection_point(0x0800b7de, FRB39);
     frb_add_reflection_point(0x0800bb14, FP_FRB46);
-    frb_add_reflection_point(0x080096e6, FP_FRB70);
+    frb_add_reflection_point(0x080096e6, FRB70);
 }

@@ -54,14 +54,13 @@ static uint32_t MEMCPY_CALL_LOC_output_compress_addr_64_2 = 0x0020765a;
 static uint32_t SICSLOWPAN_DRIVER_OUTPUT_FN = 0x00207720;
 static uint32_t SICSLOWPAN_DRIVER_OUTPUT_FN_END = 0x00207e74;
 
-// memcpy packetbuf OOB cases
-// PORTING: Hook return from memcpy call in input following packetbuf_dataptr
-// (this matches the return for call hooked for unchecked_sdu_length)
-static uint32_t MEMCPY_CALL_LOC_PACKETBUF_KNOWN_UNCHECKED_SDU = 0x00205c1a;
+static int recusion_depth = 0;
+
 void H65() {
   uint32_t packetbuf_dataptr = reg_state[0];
   uint32_t channel = reg_state[6];
   report_reached("H65");
+  recusion_depth = 0;
   uint32_t sdu_length = frb_mem_read(channel + 0xa14, 2);
   // Fix: https://github.com/contiki-ng/contiki-ng/commit/20ae1a06f2fa13acfba43da73adb71dc61fcef84
   if ((packetbuf_dataptr + sdu_length) >
@@ -69,8 +68,6 @@ void H65() {
     report_detected_triggered("H65");
   }
 }
-
-static int recusion_depth = 0;
 
 void H66_enter() {
   report_reached("H66");
@@ -80,55 +77,38 @@ void H66_enter() {
   }
 }
 
-void H66_return() { recusion_depth--; }
+void H66_return() {
+  if (recusion_depth > 0) {
+    recusion_depth--;
+  }
+}
 
 void H67() {
-  report_reached("H67");
   uint32_t dst = reg_state[0];
+  uint32_t n = reg_state[2];
   uint32_t lr = reg_state[14];
 
-  // Check for any copies targeting packetbuf
+  bool is_specific_output_site =
+      lr == (MEMCPY_CALL_LOC_COMPRESS_HDR_IPHC_PACKETBUF_OOB | 1) ||
+      lr == (MEMCPY_CALL_LOC_OUTPUT_PACKETBUF_OOB | 1) ||
+      lr == (MEMCPY_CALL_LOC_BLE_L2CAP_TX_PROCESS | 1) ||
+      lr == (MEMCPY_CALL_LOC_fragment_copy_payload_and_send | 1) ||
+      lr == (MEMCPY_CALL_LOC_packetbuf_copyfrom | 1) ||
+      lr == (MEMCPY_CALL_LOC_output_compress_addr_64_1 | 1) ||
+      lr == (MEMCPY_CALL_LOC_output_compress_addr_64_2 | 1);
+  bool is_output_fn_site =
+      lr >= SICSLOWPAN_DRIVER_OUTPUT_FN && lr < SICSLOWPAN_DRIVER_OUTPUT_FN_END;
+
+  if (!is_specific_output_site && !is_output_fn_site) {
+    return;
+  }
+  report_reached("H67");
+
   if ((dst >= PACKETBUF_ALIGNED) &&
       (dst < PACKETBUF_ALIGNED + PACKETBUF_ALIGNED_LEN)) {
-    // Remaining buffer size: buffer len minus buffer cursor offset
     uint32_t buf_size = PACKETBUF_ALIGNED_LEN - (dst - PACKETBUF_ALIGNED);
-    uint32_t n = reg_state[2];
-
-    if (n > buf_size) {
-      bool is_ble_l2cap_MTU_output_OOB = false;
-
-      // output OOB: Specific output call sites
-      is_ble_l2cap_MTU_output_OOB =
-          is_ble_l2cap_MTU_output_OOB ||
-          (lr == (MEMCPY_CALL_LOC_COMPRESS_HDR_IPHC_PACKETBUF_OOB | 1) ||
-           lr == (MEMCPY_CALL_LOC_OUTPUT_PACKETBUF_OOB | 1) ||
-           lr == (MEMCPY_CALL_LOC_BLE_L2CAP_TX_PROCESS | 1));
-
-      // output OOB: Specific OOBs in fragment_copy_payload_and_send
-      is_ble_l2cap_MTU_output_OOB =
-          is_ble_l2cap_MTU_output_OOB ||
-          (lr == (MEMCPY_CALL_LOC_fragment_copy_payload_and_send | 1) ||
-           lr == (MEMCPY_CALL_LOC_packetbuf_copyfrom | 1));
-
-      // output OOB: Specific OOBs in compress_addr_64
-      is_ble_l2cap_MTU_output_OOB =
-          is_ble_l2cap_MTU_output_OOB ||
-          (lr == (MEMCPY_CALL_LOC_output_compress_addr_64_1 | 1) ||
-           lr == (MEMCPY_CALL_LOC_output_compress_addr_64_2 | 1));
-
-      // output OOB: Catch-all for Niche OOBs with small and constant-size
-      // memcpy calls
-      is_ble_l2cap_MTU_output_OOB = is_ble_l2cap_MTU_output_OOB ||
-                                    ((lr >= SICSLOWPAN_DRIVER_OUTPUT_FN &&
-                                      lr < SICSLOWPAN_DRIVER_OUTPUT_FN_END) &&
-                                     (n > 0 && n < 0x20));
-
-      // Conditions to ignore known packetbuf OOB write sources
-      if (lr == (MEMCPY_CALL_LOC_PACKETBUF_KNOWN_UNCHECKED_SDU | 1)) {
-        return;
-      } else if (is_ble_l2cap_MTU_output_OOB) {
-        report_detected_triggered("H67");
-      }
+    if (n > buf_size && (is_specific_output_site || n < 0x20)) {
+      report_detected_triggered("H67");
     }
   }
 }

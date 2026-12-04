@@ -57,14 +57,6 @@ static uint32_t MEMCPY_CALL_LOC_output_compress_addr_64_2 = 0x20767a;
 static uint32_t SICSLOWPAN_DRIVER_OUTPUT_FN = 0x207740;
 static uint32_t SICSLOWPAN_DRIVER_OUTPUT_FN_END = 0x207e94;
 
-// memcpy packetbuf OOB cases
-// PORTING: Hook return from memcpy call in input following packetbuf_dataptr
-// (this matches the return for call hooked for unchecked_sdu_length)
-static uint32_t MEMCPY_CALL_LOC_PACKETBUF_KNOWN_UNCHECKED_SDU = 0x205c6a;
-// PORTING: Hook return matching the first FW58 hook memcpy call in input
-static uint32_t MEMCPY_CALL_LOC_PACKETBUF_KNOWN_FW58_1 = 0x205c14;
-// PORTING: Hook return matching the second FW58 hook memcpy call in input
-static uint32_t MEMCPY_CALL_LOC_PACKETBUF_KNOWN_FW58_2 = 0x205c36;
 // PORTING: Return from memcpy in input following assignment of
 // packetbuf_payload_len and other OOB against IP packet length Fix:
 // https://github.com/contiki-ng/contiki-ng/commit/c76aa9bc
@@ -83,10 +75,13 @@ static uint32_t FRAG_INFO_STRIDE = 0xb8;
 static uint32_t FRAG_INFO_FIRST_FRAG_OFFSET = 0x22;
 static uint32_t FRAG_INFO_FIRST_FRAG_LEN = 148;
 
+static int recusion_depth = 0;
+
 void H03() {
   uint32_t packetbuf_dataptr = reg_state[0];
   uint32_t channel = reg_state[5];
   report_reached("H03");
+  recusion_depth = 0;
   uint32_t sdu_length = frb_mem_read(channel + 0xa14, 2);
   // Fix: https://github.com/contiki-ng/contiki-ng/commit/20ae1a06f2fa13acfba43da73adb71dc61fcef84
   if ((packetbuf_dataptr + sdu_length) >
@@ -94,8 +89,6 @@ void H03() {
     report_detected_triggered("H03");
   }
 }
-
-static int recusion_depth = 0;
 
 void H04_enter() {
   report_reached("H04");
@@ -105,14 +98,18 @@ void H04_enter() {
   }
 }
 
-void H04_return() { recusion_depth--; }
+void H04_return() {
+  if (recusion_depth > 0) {
+    recusion_depth--;
+  }
+}
 
 void FW58_1() {
   uint32_t sp = reg_state[13];
   uint32_t len = frb_mem_read(sp + 4, 2);
   uint32_t res = len - 2;
   report_reached("FW58");
-  if (res > 0x500 || res < 0) {
+  if (res > 0x500) {
     report_detected_triggered("FW58");
   }
 }
@@ -124,75 +121,50 @@ void FW58_2() {
   uint32_t current_index = frb_mem_read(reg_state[9] + 0xa16, 2);
   uint32_t res = current_index + len;
   report_reached("FW58");
-  if (res > 0x500 || res < 0) {
+  if (res > 0x500) {
     report_detected_triggered("FW58");
   }
 }
 
 void on_packetbuf_oob_writes() {
   uint32_t dst = reg_state[0];
+  uint32_t n = reg_state[2];
   uint32_t lr = reg_state[14];
-  report_reached("H06");
-  report_reached("H07");
 
-  // Check for any copies targeting packetbuf
+  bool is_specific_output_site =
+      lr == (MEMCPY_CALL_LOC_COMPRESS_HDR_IPHC_PACKETBUF_OOB | 1) ||
+      lr == (MEMCPY_CALL_LOC_OUTPUT_PACKETBUF_OOB | 1) ||
+      lr == (MEMCPY_CALL_LOC_BLE_L2CAP_TX_PROCESS | 1) ||
+      lr == (MEMCPY_CALL_LOC_fragment_copy_payload_and_send | 1) ||
+      lr == (MEMCPY_CALL_LOC_packetbuf_copyfrom | 1) ||
+      lr == (MEMCPY_CALL_LOC_output_compress_addr_64_1 | 1) ||
+      lr == (MEMCPY_CALL_LOC_output_compress_addr_64_2 | 1);
+  bool is_output_fn_site =
+      lr >= SICSLOWPAN_DRIVER_OUTPUT_FN && lr < SICSLOWPAN_DRIVER_OUTPUT_FN_END;
+
+  if (!is_specific_output_site && !is_output_fn_site) {
+    return;
+  }
+  report_reached("H06");
+
   if ((dst >= PACKETBUF_ALIGNED) &&
       (dst < PACKETBUF_ALIGNED + PACKETBUF_ALIGNED_LEN)) {
-    // Remaining buffer size: buffer len minus buffer cursor offset
     uint32_t buf_size = PACKETBUF_ALIGNED_LEN - (dst - PACKETBUF_ALIGNED);
-    uint32_t n = reg_state[2];
-
-    if (n > buf_size) {
-      bool is_FW58 = (lr == (MEMCPY_CALL_LOC_PACKETBUF_KNOWN_FW58_1 | 1)) ||
-                     (lr == (MEMCPY_CALL_LOC_PACKETBUF_KNOWN_FW58_2 | 1));
-
-      bool is_ble_l2cap_MTU_output_OOB = false;
-
-      // output OOB: Specific output call sites
-      is_ble_l2cap_MTU_output_OOB =
-          is_ble_l2cap_MTU_output_OOB ||
-          (lr == (MEMCPY_CALL_LOC_COMPRESS_HDR_IPHC_PACKETBUF_OOB | 1) ||
-           lr == (MEMCPY_CALL_LOC_OUTPUT_PACKETBUF_OOB | 1) ||
-           lr == (MEMCPY_CALL_LOC_BLE_L2CAP_TX_PROCESS | 1));
-
-      // output OOB: Specific OOBs in fragment_copy_payload_and_send
-      is_ble_l2cap_MTU_output_OOB =
-          is_ble_l2cap_MTU_output_OOB ||
-          (lr == (MEMCPY_CALL_LOC_fragment_copy_payload_and_send | 1) ||
-           lr == (MEMCPY_CALL_LOC_packetbuf_copyfrom | 1));
-
-      // output OOB: Specific OOBs in compress_addr_64
-      is_ble_l2cap_MTU_output_OOB =
-          is_ble_l2cap_MTU_output_OOB ||
-          (lr == (MEMCPY_CALL_LOC_output_compress_addr_64_1 | 1) ||
-           lr == (MEMCPY_CALL_LOC_output_compress_addr_64_2 | 1));
-
-      // output OOB: Catch-all for Niche OOBs with small and constant-size
-      // memcpy calls
-      is_ble_l2cap_MTU_output_OOB = is_ble_l2cap_MTU_output_OOB ||
-                                    ((lr >= SICSLOWPAN_DRIVER_OUTPUT_FN &&
-                                      lr < SICSLOWPAN_DRIVER_OUTPUT_FN_END) &&
-                                     (n > 0 && n < 0x20));
-
-      // Conditions to ignore known packetbuf OOB write sources
-      if (is_FW58 ||
-          lr == (MEMCPY_CALL_LOC_PACKETBUF_KNOWN_UNCHECKED_SDU | 1) ||
-          lr == (MEMCPY_CALL_LOC_SICSLOWPAN_FIRSTFRAG_OR_UNFRAG_OOB | 1)) {
-        return;
-      } else if (lr == (MEMCPY_CALL_LOC_UNCOMPRESS_HDR_IPHC | 1)) {
-        // Log a specific bug related to uncompress_hdr_iphc_oob_write
-        report_detected_triggered("H07");
-      } else if (is_ble_l2cap_MTU_output_OOB) {
-        report_detected_triggered("H06");
-      }
+    if (n > buf_size && (is_specific_output_site || n < 0x20)) {
+      report_detected_triggered("H06");
     }
   }
 }
 
 void on_fraginfo_oob_writes() {
   uint32_t dst = reg_state[0];
-  report_reached("H07");
-  report_reached("H08");
+  uint32_t lr = reg_state[14];
+  bool is_h07 = lr == (MEMCPY_CALL_LOC_UNCOMPRESS_HDR_IPHC | 1);
+  bool is_h08 = lr == (MEMCPY_CALL_LOC_SICSLOWPAN_FIRSTFRAG_OR_UNFRAG_OOB | 1);
+  if (!is_h07 && !is_h08) {
+    return;
+  }
+  report_reached(is_h07 ? "H07" : "H08");
   // Check against the selected element's first_frag subobject, not against
   // the aggregate frag_info array.
   for (uint32_t i = 0; i < FRAG_INFO_COUNT; i++) {
@@ -204,8 +176,7 @@ void on_fraginfo_oob_writes() {
       uint32_t n = reg_state[2];
 
       if (n > buf_size) {
-        uint32_t lr = reg_state[14];
-        if (lr == (MEMCPY_CALL_LOC_UNCOMPRESS_HDR_IPHC | 1)) {
+        if (is_h07) {
         // Fix commits:
         // uncompress_hdr_iphc retval:
         // https://github.com/contiki-ng/contiki-ng/commit/971354a
@@ -214,8 +185,7 @@ void on_fraginfo_oob_writes() {
         // https://github.com/contiki-ng/contiki-ng/commit/668f244 Off-by-one
         // fix: https://github.com/contiki-ng/contiki-ng/commit/79cd1d6
           report_detected_triggered("H07");
-        } else if (lr ==
-                   (MEMCPY_CALL_LOC_SICSLOWPAN_FIRSTFRAG_OR_UNFRAG_OOB | 1)) {
+        } else {
         // buffer_size tracking:
         // https://github.com/contiki-ng/contiki-ng/commit/b88e5c3 buffer_size
         // oob check: https://github.com/contiki-ng/contiki-ng/commit/c76aa9bc
@@ -228,20 +198,28 @@ void on_fraginfo_oob_writes() {
 }
 
 void on_rpl_ext_header_srh_update() {
-  report_reached("H09");
-  report_reached("H10");
   uint8_t RPL_RH_LEN = 4;
   uint8_t RPL_SRH_LEN = 4;
 
   uint32_t rh_header = reg_state[0];
+  if (rh_header == 0) {
+    return;
+  }
+  if (frb_mem_read(rh_header + 2, 1) != 3) {
+    return;
+  }
+  // Read rh_header->seg_left
+  uint8_t segments_left = frb_mem_read(rh_header + 3, 1);
+  if (segments_left == 0) {
+    return;
+  }
+  report_reached("H09");
+
   // Read rh_header->len
   uint8_t len = frb_mem_read(rh_header + 1, 1);
 
   uint8_t ext_len = len * 8 + 8;
   uint32_t srh_header = rh_header + RPL_RH_LEN;
-
-  // Read rh_header->seg_left
-  uint8_t segments_left = frb_mem_read(rh_header + 3, 1);
 
   // Read srh_header->cmpr
   uint8_t cmpr = frb_mem_read(srh_header + 0, 1);
@@ -260,7 +238,9 @@ void on_rpl_ext_header_srh_update() {
   // Check for too many segments left
   if (segments_left > path_len) {
     report_detected_triggered("H09");
+    return;
   }
+  report_reached("H10");
 
   uint8_t i = path_len - segments_left;
   cmpr = (segments_left == 1) ? cmpre : cmpri;

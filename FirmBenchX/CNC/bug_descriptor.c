@@ -22,7 +22,7 @@ static void report_reached(const char* bug_id) {
 void BUG_FW11() {
     report_reached("FW11");
     //Stack buffer Overflow in printFloat
-    if (reg_state[2] > 9) {
+    if (reg_state[2] >= 9) {
         report_detected_triggered("FW11");
     }
 }

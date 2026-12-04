@@ -22,9 +22,9 @@ static void report_reached(const char* bug_id) {
 void BUG_FW14() {
     report_reached("FW14");
     // Buffer overflow in process_FC1
-    uint32_t u16Coilno = reg_state[0];
+    uint32_t u16Coilno = reg_state[0] & 0xffff;
     int ADD_LOW = 0x3;
-    if (((u16Coilno / 8) + ADD_LOW) > 64) {
+    if ((((u16Coilno + 7) / 8) + ADD_LOW) >= 63) {
         report_detected_triggered("FW14");
     }
 }
@@ -32,9 +32,9 @@ void BUG_FW14() {
 void BUG_FW15() {
     report_reached("FW15");
     // Buffer overflow in process_FC3
-    uint32_t offset = reg_state[6];
-    uint32_t len = reg_state[0];
-    if ((offset+len) > 64) {
+    uint32_t offset = reg_state[6] & 0xff;
+    uint32_t len = reg_state[0] & 0xff;
+    if (len >= 30 || (offset + len) > 255) {
         report_detected_triggered("FW15");
     }
 }
@@ -42,9 +42,9 @@ void BUG_FW15() {
 void BUG_FW16() {
     report_reached("FW16");
     // Buffer overflow in process_FC15
-    uint32_t offset = reg_state[6];
-    uint32_t len = reg_state[0];
-    if ((offset+len) > 16) {
+    uint32_t offset = reg_state[6] & 0xfff;
+    uint32_t len = reg_state[0] & 0xffff;
+    if (len > 0 && (offset >= 256 || (offset + len) > 256)) {
         report_detected_triggered("FW16");
     }
 }
@@ -52,9 +52,9 @@ void BUG_FW16() {
 void BUG_FW17() {
     report_reached("FW17");
     // Buffer overflow in process_FC16
-    uint32_t offset = reg_state[7];
-    uint32_t len = reg_state[6];
-    if ((offset+len) > 16) {
+    uint32_t offset = reg_state[7] & 0xff;
+    uint32_t len = reg_state[6] & 0xff;
+    if (len > 0 && (offset + len) > 16) {
         report_detected_triggered("FW17");
     }
 }
@@ -62,7 +62,7 @@ void BUG_FW17() {
 void BUG_FP_FW25 () {
     report_reached("FP_FW25");
     // (FP) Initialization race in HAL_UART_TxCpltCallback
-    if (reg_state[4] == 0) {
+    if (reg_state[3] == 0) {
         report_detected_triggered("FP_FW25");
     }
 }
@@ -72,5 +72,5 @@ void register_reflection_points() {
     frb_add_reflection_point(0x080009bc, BUG_FW15);
     frb_add_reflection_point(0x08000a9e, BUG_FW16);
     frb_add_reflection_point(0x08000b1c, BUG_FW17);
-    frb_add_reflection_point(0x08003f5c, BUG_FP_FW25);
+    frb_add_reflection_point(0x08003f6a, BUG_FP_FW25);
 }

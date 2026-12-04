@@ -2,18 +2,16 @@
 bug_id: FRB70
 binary: hoverboard
 mcu: STM32F103RC
-cwes: [CWE-476]
+cwes: [CWE-476, CWE-787]
 benchmarks: [FirmBench, FirmBenchX]
-status: false_positive
-summary: protocol_process_ReadValue can follow a NULL parameter-table entry, but the resulting low-address read is mapped to boot memory on the STM32F103RC.
+status: confirmed
+summary: protocol_process_ReadValue follows a NULL parameter-table entry, takes its source pointer and length from the boot-memory alias of the vector table, and copies far past the caller's stack message.
 ---
 
 # Bug Description
 
-`protocol_process_ReadValue` derives a parameter-table index from the incoming message code and loads the selected entry without validating it. Some codes select a NULL table slot. The routine then accesses a structure field through that entry, turning the NULL base into a read at a small positive address.
+`protocol_process_ReadValue` indexes the parameter table with the incoming message code and dereferences the selected entry without checking it for NULL. Some codes, including the zero code that `line_generic_var` leaves in its cleared message, select an empty slot.
 
-In an address space where the low page is absent, this field access appears as a NULL-adjacent read fault. The software still lacks an explicit table-entry check, but the registered terminal condition depends on how the MCU maps the low address.
+On the STM32F103RC the address range at zero aliases the boot Flash, so the NULL entry does not fault. Its `ptr` and `len` fields are read from vector-table words 0x10 and 0x14, which hold Flash handler addresses (0x080067d1 and 0x080067d3 in hover0508, 0x08008fa5 and 0x08008fa7 in hoverX). The copy loop compares the index with `len` as a signed integer, so it attempts to copy roughly 134 million bytes into the message `content` buffer. When the caller is `line_generic_var`, that buffer is a 258-byte `PROTOCOL_MSG3full` on the stack. The loop overwrites saved registers and return addresses above it and continues writing until it passes the end of SRAM at 0x2000C000 and faults.
 
-# False Positive Reason
-
-The STM32F103RC maps its selected boot memory at address zero. Because this firmware boots from internal Flash, the low-offset access resolves to the Flash alias on the physical MCU instead of raising an unmapped-read exception. The hardware behavior is documented in [RM0008](https://www.st.com/resource/en/reference_manual/cd00171190-stm32f101-103-105-107-stm32f100-series-armbased-32bit-mcus-stmicroelectronics.pdf).
+The routine must reject a NULL table entry, and its callers must supply a valid parameter code.

@@ -5,14 +5,14 @@ mcu: STM32F429ZI
 cwes: [CWE-824]
 benchmarks: [FirmBench]
 status: false_positive
-summary: The rehosting-only synthetic Ethernet path can call fnSimulateEthernetIn before the emulated DMA descriptor-list register is initialized, causing it to dereference a non-SRAM descriptor and derive invalid packet-buffer accesses.
+summary: The rehosting-only synthetic Ethernet path calls fnSimulateEthernetIn without checking the receive-descriptor base read from ETH_DMACHRDR, so a non-SRAM descriptor pointer makes it read descriptor fields through an invalid base and derive invalid packet-buffer accesses.
 ---
 
 # Bug Description
 
-The firmware includes a simulation-only input path in `fnApplication` that calls `fnSimulateEthernetIn` with a synthetic frame. The simulator loads the receive-descriptor base from the Ethernet DMA descriptor-list register and immediately reads descriptor fields through it. It does not verify that Ethernet setup has installed a descriptor ring.
+The firmware includes a simulation-only input path in `fnApplication` that calls `fnSimulateEthernetIn` with a synthetic frame. The simulator loads the receive-descriptor base from the Ethernet DMA current-receive-descriptor register (`ETH_DMACHRDR`) and immediately reads descriptor fields through it. It does not verify that Ethernet setup has installed a descriptor ring.
 
-If the register is still zero or contains a non-SRAM value, descriptor-field reads occur through an invalid base. Values obtained from those reads are then used to select a destination packet buffer and passed to `uMemcpy`, turning the uninitialized descriptor into an invalid copy destination.
+If the register contains a value outside SRAM, the first descriptor-field read occurs through an invalid base and faults. Values obtained from such reads would also select the destination packet buffer passed to `uMemcpy`. In this rehosting configuration the register is a passthrough model that the firmware never writes before the call, so it reads as zero. The resulting NULL descriptor reads and writes hit the mapped `0x0`-`0xa000` region and do not fault; the zeroed descriptor gives a zero copy length. Only a non-NULL, non-SRAM base exposes the defect as a fault.
 
 # False Positive Reason
 

@@ -23,10 +23,16 @@ void BUG_FP_FW40() {
     report_reached("FP_FW40");
     // (FP) A fuzz-injected timer or receive callback can run before the
     // corresponding MODBUS serial handle is published. At each handoff r0 is
-    // the 1-based driver ID; zero underflows the driver-table index. Fuzzware
-    // listed the three paths separately, but they share this one root cause.
+    // the 1-based driver ID; zero underflows the driver-table index.
     if (reg_state[0] == 0) {
         report_detected_triggered("FP_FW40");
+    }
+}
+
+void BUG_FP_FW41() {
+    report_reached("FP_FW41");
+    if (reg_state[0] == 0) {
+        report_detected_triggered("FP_FW41");
     }
 }
 
@@ -37,12 +43,12 @@ void BUG_S03() {
     report_detected_triggered("S03");
 }
 
-void BUG_FRB61() {
-    report_reached("FRB61");
+void BUG_FW42() {
+    report_reached("FW42");
     // fnMODBUS maps a request port field to an index into the two-byte
     // SerialHandle array. At both loads r4 is that index; values >= 2 are OOB.
     if (reg_state[4] >= 2) {
-        report_detected_triggered("FRB61");
+        report_detected_triggered("FW42");
     }
 }
 
@@ -55,34 +61,22 @@ void BUG_FRB62() {
 
 void BUG_FP_FRB63() {
     report_reached("FP_FRB63");
-    // At the first descriptor load, a non-NULL pointer outside main SRAM will
-    // fault immediately. NULL is readable in this rehosting map and abstains.
     if (reg_state[7] != 0 &&
         (reg_state[7] < 0x20000000 || reg_state[7] >= 0x20030000)) {
         report_detected_triggered("FP_FRB63");
     }
 }
 
-void BUG_FP_FRB63_COPY() {
-    report_reached("FP_FRB63");
-    // If a NULL simulated descriptor survived its field reads, r0 is the
-    // derived packet-copy destination at the call-site harm boundary.
-    if (reg_state[2] != 0 &&
-        (reg_state[0] < 0x20000000 || reg_state[0] >= 0x20030000)) {
-        report_detected_triggered("FP_FRB63");
-    }
-}
-
 void register_reflection_points() {
     frb_add_reflection_point(0x08011ad4, BUG_FP_FW40);
-    frb_add_reflection_point(0x08011b0a, BUG_FP_FW40);
+    frb_add_reflection_point(0x08011b0a, BUG_FP_FW41);
     frb_add_reflection_point(0x08011a48, BUG_FP_FW40);
     frb_add_reflection_point(0x0800fe60, BUG_S03);
     frb_add_reflection_point(0x0800fe66, BUG_S03);
     frb_add_reflection_point(0x0800fe94, BUG_S03);
     frb_add_reflection_point(0x0800fe52, BUG_S03);
-    frb_add_reflection_point(0x08011416, BUG_FRB61);
-    frb_add_reflection_point(0x0801142e, BUG_FRB61);
+    frb_add_reflection_point(0x08011416, BUG_FW42);
+    frb_add_reflection_point(0x0801142e, BUG_FW42);
     frb_add_reflection_point(0x0800ff9e, BUG_FRB62);
     frb_add_reflection_point(0x0800ffbc, BUG_FRB62);
     frb_add_reflection_point(0x0800ffdc, BUG_FRB62);
@@ -90,5 +84,4 @@ void register_reflection_points() {
     frb_add_reflection_point(0x0800ffb0, BUG_FRB62);
     frb_add_reflection_point(0x0800ffd0, BUG_FRB62);
     frb_add_reflection_point(0x0800c78a, BUG_FP_FRB63);
-    frb_add_reflection_point(0x0800c7b4, BUG_FP_FRB63_COPY);
 }

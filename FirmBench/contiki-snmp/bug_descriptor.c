@@ -19,14 +19,13 @@ static void report_reached(const char* bug_id) {
     frb_report_reached(bug_id);
 }
 
-uint32_t OID_END = 0x20000c10;
-
 void on_snmp_ber_decode_string_len_header_oob() {
   report_reached("FW59");
   uint32_t input_len = reg_state[4];
   uint32_t length_octets = reg_state[5];
 
-  if (input_len < 2 || length_octets > input_len - 2) {
+  uint32_t header_octets = length_octets == 0 ? 1 : length_octets;
+  if (length_octets <= 4 && (input_len < 2 || header_octets > input_len - 2)) {
     report_detected_triggered("FW59");
   }
 }
@@ -44,9 +43,9 @@ void on_snmp_ber_decode_string_len_buffer_oob() {
 void on_snmp_oid_decode_oid_oob() {
   // fixed-Bug-snmp_oid_decode_oid_oob
   report_reached("H15");
-  uint32_t r2 = reg_state[2];
+  uint32_t slot_offset = reg_state[2] - reg_state[6];
 
-  if (r2 > OID_END) {
+  if (slot_offset >= 64) {
     report_detected_triggered("H15");
   }
 }
@@ -58,6 +57,13 @@ void on_snmp_engine_get_bulk() {
   uint32_t varbinds_length = frb_mem_read(varbinds_length_ptr, 4);
 
   if (varbinds_length > 2) {
+    report_detected_triggered("H16");
+  }
+}
+
+void on_snmp_message_decode_varbind_overflow() {
+  report_reached("H16");
+  if (reg_state[6] >= 2) {
     report_detected_triggered("H16");
   }
 }
@@ -77,6 +83,7 @@ void on_snmp_oid_copy_oob() {
 }
 
 void register_reflection_points() {
+    frb_add_reflection_point(0x00205ac6, on_snmp_message_decode_varbind_overflow);
     frb_add_reflection_point(0x00208778, on_snmp_oid_decode_oid_oob);
     frb_add_reflection_point(0x00208990, on_snmp_ber_decode_string_len_header_oob);
     frb_add_reflection_point(0x002089cc, on_snmp_ber_decode_string_len_buffer_oob);

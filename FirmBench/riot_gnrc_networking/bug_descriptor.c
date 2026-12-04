@@ -48,7 +48,7 @@ void H21() {
   uint32_t uncomp_header_len = reg_state[5];
   uint32_t copy_size = reg_state[2];
 
-  if (uncomp_header_len + copy_size > ipv6_size) {
+  if (copy_size < 0x80000000 && uncomp_header_len + copy_size > ipv6_size) {
     report_detected_triggered("H21");
   }
 }
@@ -79,9 +79,11 @@ void H24() {
   uint32_t pkt = reg_state[7];
   uint32_t next = frb_mem_read(pkt, 4);
   uint32_t next_next = frb_mem_read(next, 4);
+  uint32_t nh = reg_state[6];
+  bool compressible_nh = (nh == 0) || (nh == 17) || (nh == 41) || (nh == 43) ||
+                         (nh == 44) || (nh == 60) || (nh == 135);
 
-  if (next_next == 0) {
-    // Null pointer detected
+  if (compressible_nh && next_next == 0) {
     report_detected_triggered("H24");
   }
 }
@@ -106,17 +108,16 @@ void H25() {
 
 void H26() {
   report_reached("H26");
+  uint32_t sixlo = reg_state[0];
 
-  /* At the pkt->data store, r3 is the exact new data pointer.  NULL means the
-   * complete snippet was consumed but the old node remains linked. */
-  if (reg_state[3] == 0) {
+  if (frb_mem_read(sixlo + 8, 4) < 2) {
     report_detected_triggered("H26");
   }
 }
 
 void H27() {
   report_reached("H27");
-  uint32_t timer = 0x2000c9dc; // timer
+  uint32_t timer = frb_symbolize("_arq_timer", 0);
   uint32_t callback = frb_mem_read(timer + 8, 4);
 
   if (callback == 0) {
@@ -140,27 +141,21 @@ void FRB68() {
   }
 }
 
-void illegal_isr_mutex_wait() {
-  report_reached("FRB32");
-  uint32_t sp = reg_state[13];
-
-  /* Blocking on a contended mutex from an ISR links the interrupted thread
-   * into the waiter list even though it can resume after the interrupt. */
-  if (sp >= 0x20000000 && sp < 0x20000200) {
-    report_detected_triggered("FRB32");
-  }
-}
-
 void rfcore_assert_with_contended_stdio() {
-  report_reached("FRB32");
   uint32_t sp = reg_state[13];
   uint32_t ethos_out_mutex = frb_mem_read(0x200071c0, 4);
+  bool contended = sp >= 0x20000000 && sp < 0x20000200 && ethos_out_mutex != 0;
 
-  /* RFCORE_ASSERT_failure prints through stdio_ethos.  If the output mutex is
-   * already locked, this ISR call is guaranteed to enter mutex_lock's blocking
-   * path and enqueue the interrupted active thread as though it were a caller. */
-  if (sp >= 0x20000000 && sp < 0x20000200 && ethos_out_mutex != 0) {
-    report_detected_triggered("FRB32");
+  if ((reg_state[14] & ~1u) == 0x00200576) {
+    report_reached("FRB32");
+    if (contended) {
+      report_detected_triggered("FRB32");
+    }
+  } else {
+    report_reached("FP_FRB31");
+    if (contended) {
+      report_detected_triggered("FP_FRB31");
+    }
   }
 }
 
@@ -172,7 +167,15 @@ void FRB37() {
   }
 }
 
+void FRB82() {
+  report_reached("FRB82");
+  if (frb_mem_read(reg_state[5] + 8, 4) == 0) {
+    report_detected_triggered("FRB82");
+  }
+}
+
 void register_reflection_points() {
+    frb_add_reflection_point(0x00204b5e, FRB82);
     frb_add_reflection_point(0x0020c994, H19);
     frb_add_reflection_point(0x0020ea4e, H20);
     frb_add_reflection_point(0x0020fbea, H21);
@@ -180,11 +183,10 @@ void register_reflection_points() {
     frb_add_reflection_point(0x0020d682, H23);
     frb_add_reflection_point(0x0020f156, H24);
     frb_add_reflection_point(0x0020f10e, H25);
-    frb_add_reflection_point(0x0020ae1e, H26);
+    frb_add_reflection_point(0x0020f7b8, H26);
     frb_add_reflection_point(0x0020dd20, H27);
     frb_add_reflection_point(0x00200b4a, impossible_rf_event_assert);
     frb_add_reflection_point(0x0021415a, FRB68);
     frb_add_reflection_point(0x00200468, rfcore_assert_with_contended_stdio);
-    frb_add_reflection_point(0x002013f0, illegal_isr_mutex_wait);
     frb_add_reflection_point(0x0020fbde, FRB37);
 }

@@ -28,16 +28,37 @@ void BUG_FW48() {
   }
 }
 
-void arch_system_halt() {
-  // supposed to exit here
-  report_reached("ERROR-FP_FRB13");
-  report_detected_triggered("ERROR-FP_FRB13");
+static uint32_t frb80_hdr = 0;
+static uint32_t frb80_type = 0;
+static bool frb80_valid = false;
+
+void BUG_FRB80_snapshot() {
+  frb80_type = frb_mem_read(0x20000858, 1);
+  frb80_hdr = frb_mem_read(0x20000859, 4);
+  frb80_valid = true;
+}
+
+void BUG_FRB80_check() {
+  if (!frb80_valid) {
+    return;
+  }
+  report_reached("FRB80");
+  if (frb_mem_read(0x20000858, 1) != frb80_type || frb_mem_read(0x20000859, 4) != frb80_hdr) {
+    frb80_valid = false;
+    report_detected_triggered("FRB80");
+  }
+}
+
+void BUG_FP_FRB81() {
+  report_reached("FP_FRB81");
+  report_detected_triggered("FP_FRB81");
 }
 
 void register_reflection_points() {
-    // FW47 is absent here: this build clamps both event and ACL lengths to
-    // net_buf_simple_tailroom before appending them.
     frb_add_reflection_point(0x080025b4, BUG_FW48);
-    frb_add_reflection_point(0x0800accc, arch_system_halt);
-    // The former FP_FRB41 hook duplicated FW48's NULL-buffer condition.
+    frb_add_reflection_point(0x0800129c, BUG_FRB80_snapshot);
+    frb_add_reflection_point(0x08001346, BUG_FRB80_check);
+    frb_add_reflection_point(0x08001390, BUG_FRB80_check);
+    frb_add_reflection_point(0x08001364, BUG_FRB80_check);
+    frb_add_reflection_point(0x080027e8, BUG_FP_FRB81);
 }

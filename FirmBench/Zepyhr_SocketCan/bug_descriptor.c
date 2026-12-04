@@ -60,11 +60,10 @@ void BUG_FP_MF08() {
     }
 }
 
-void BUG_FP_MF09() {
-    report_reached("FP_MF09");
-    //(FP) Out-of-bounds write in can_stm32_attach
+void BUG_MF09() {
+    report_reached("MF09");
     if (reg_state[6] > 4) {
-        report_detected_triggered("FP_MF09");
+        report_detected_triggered("MF09");
     }
 }
 
@@ -128,7 +127,6 @@ void BUG_MF12() {
 void BUG_MF13() {
     report_reached("MF13");
     //canbus subcommands fail to verify device type
-    // config
     uint32_t read_addr = reg_state[0] + 0x8;
     if (frb_mem_read(read_addr,4) != 0x0800f7e4){
         report_detected_triggered("MF13");
@@ -169,6 +167,20 @@ void BUG_FRB11() {
     }
 }
 
+void BUG_FRB11_ROWSPAN() {
+    report_reached("FRB11");
+    if (reg_state[3] == 0) {
+        report_detected_triggered("FRB11");
+    }
+}
+
+void BUG_FRB78() {
+    report_reached("FRB78");
+    if (reg_state[0] == 0) {
+        report_detected_triggered("FRB78");
+    }
+}
+
 void BUG_FRB12() {
     report_reached("FRB12");
     if (reg_state[2] == 0) {
@@ -182,7 +194,7 @@ void register_reflection_points() {
     frb_add_reflection_point(0x08005ba2, BUG_FP_MF06);
     frb_add_reflection_point(0x08005dfe, BUG_MF07);
     frb_add_reflection_point(0x08005d52, BUG_FP_MF08);
-    frb_add_reflection_point(0x080058e6, BUG_FP_MF09);
+    frb_add_reflection_point(0x080058e6, BUG_MF09);
     frb_add_reflection_point(0x08001e36, BUG_E03);
     frb_add_reflection_point(0x08008c4e, BUG_S05);
     frb_add_reflection_point(0x08005e28, BUG_MF10);
@@ -193,5 +205,7 @@ void register_reflection_points() {
     frb_add_reflection_point(0x080004fa, BUG_MF15);
     frb_add_reflection_point(0x080093be, BUG_MF16);
     frb_add_reflection_point(0x0800c02c, BUG_FRB11);
+    frb_add_reflection_point(0x0800c01a, BUG_FRB11_ROWSPAN);
     frb_add_reflection_point(0x080023ce, BUG_FRB12);
+    frb_add_reflection_point(0x08005a86, BUG_FRB78);
 }

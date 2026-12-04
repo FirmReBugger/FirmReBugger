@@ -21,7 +21,7 @@ static void report_reached(const char* bug_id) {
 // Introspection point: FW11 - Stack buffer overflow in printFloat
 void INTROSPECTION_FW11() {
     report_reached("FW11");
-    if (reg_state[2] > 9) {
+    if (reg_state[2] >= 9) {
         report_detected_triggered("FW11");
     }
 }

@@ -31,7 +31,7 @@ void BUG_FP_FW38() {
     // Infinite recursion in error handler
     report_reached("FP_FW38");
     uint32_t stdio_uart_inited = frb_mem_read(0x20000f04, 4);
-    if (stdio_uart_inited == 0) {
+    if (stdio_uart_inited == 0 && reg_state[5] == 0x0000887f && reg_state[6] == 58) {
         report_detected_triggered("FP_FW38");
     }
 }

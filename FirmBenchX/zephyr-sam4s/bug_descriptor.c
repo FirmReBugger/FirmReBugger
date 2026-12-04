@@ -20,13 +20,13 @@ static void report_reached(const char *bug_id) {
  * Completion of a one-fragment datagram aliases cache->pkt with the input
  * pkt, so the following ownership transfer clears its own pkt->buffer. */
 static void on_CVE_2021_3322(void) {
-  report_reached("FW64");
+  report_reached("FW52");
 
   uint32_t cache = reg_state[4];
   uint32_t pkt = reg_state[5];
   uint32_t cached_pkt = frb_mem_read(cache + 0x30, 4);
   if (cached_pkt == pkt) {
-    report_detected_triggered("FW64");
+    report_detected_triggered("FW52");
   }
 }
 

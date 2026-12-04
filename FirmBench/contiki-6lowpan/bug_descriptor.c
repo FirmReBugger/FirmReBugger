@@ -20,23 +20,49 @@ static void report_reached(const char* bug_id) {
 }
 
 void on_store_fragment() {
+  report_reached("HAL01");
   report_reached("HAL02");
-  // CVE_2019_9183
-  uint8_t len = frb_mem_read(0x20001c58, 1);
-  if (reg_state[2] > 11) {
+  if ((int32_t)reg_state[2] < 0) {
+    report_detected_triggered("HAL01");
+  } else if (reg_state[2] > 110) {
     report_detected_triggered("HAL02");
   }
 }
 
-void overflow_on_input() {
-  report_reached("HAL01");
-  if (reg_state[0] + reg_state[2] > 0x20000fc2) {
-    report_detected_triggered("HAL01");
+void on_input_payload_copy() {
+  report_reached("H68");
+  uint32_t buffer = reg_state[4];
+  if (buffer != 0x20001e00 && reg_state[0] + reg_state[2] > buffer + 148) {
+    report_detected_triggered("H68");
+  }
+}
+
+void on_iphc_ext_header_copy() {
+  report_reached("FRB73");
+  uint32_t dest = reg_state[0];
+  uint32_t end;
+  if (dest >= 0x20001e00) {
+    end = 0x20002300;
+  } else if (dest < 0x20000f10) {
+    end = 0x20000f0e;
+  } else {
+    end = 0x20000fc6;
+  }
+  if (dest + reg_state[2] > end) {
+    report_detected_triggered("FRB73");
+  }
+}
+
+void on_copy_frags2uip() {
+  report_reached("FRB74");
+  if (reg_state[0] + reg_state[2] > 0x20002300) {
+    report_detected_triggered("FRB74");
   }
 }
 
 void register_reflection_points() {
-    frb_add_reflection_point(0x00207d34, on_store_fragment);
-    frb_add_reflection_point(0x00208490, overflow_on_input);
-    frb_add_reflection_point(0x00208344, overflow_on_input);
+    frb_add_reflection_point(frb_symbolize("store_fragment", 0x38), on_store_fragment);
+    frb_add_reflection_point(frb_symbolize("input", 0x58c), on_input_payload_copy);
+    frb_add_reflection_point(frb_symbolize("input", 0x440), on_iphc_ext_header_copy);
+    frb_add_reflection_point(frb_symbolize("input", 0x5f4), on_copy_frags2uip);
 }

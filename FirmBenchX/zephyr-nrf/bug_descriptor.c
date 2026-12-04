@@ -19,7 +19,6 @@ static void report_reached(const char* bug_id) {
     frb_report_reached(bug_id);
 }
 
-
 typedef struct {
   bool hit;
 } MtuSetup;
@@ -34,7 +33,6 @@ typedef struct {
 
 typedef struct {
   bool bug;
-  bool is_buf_handed_out_when_in_tx_fifo;
 } SentCmdState;
 
 typedef struct {
@@ -56,13 +54,14 @@ typedef struct {
 MtuSetup mtu_setup = {false};
 LeInit le_init = {false};
 IsrState isr_state = {0};
-SentCmdState sent_cmd_state = {false, false};
+SentCmdState sent_cmd_state = {false};
 SemaState send_sync_sema_states[2] = {{false, 0, 0}, {false, 0, 0}};
 CmdData cmd_data[2] = {{0, 0}, {0, 0}};
 ArchSwap arch_swap = {false, false};
 
 #define MAX_SEMAPHORES 1000
 uint32_t semaphores[MAX_SEMAPHORES];
+bool sem_valid[MAX_SEMAPHORES];
 int sem_count = 0;
 
 // Functions
@@ -76,22 +75,31 @@ void on_semaphore_init() {
   uint32_t initial_count = reg_state[1];
   uint32_t limit = reg_state[2];
 
+  bool valid = !(limit == 0 || initial_count > limit);
+
+  if (!valid) {
+    le_init.invalid_init = true;
+    report_detected_triggered("H35");
+  }
+
+  for (int i = 0; i < sem_count; i++) {
+    if (semaphores[i] == sem) {
+      sem_valid[i] = valid;
+      return;
+    }
+  }
+
   if (sem_count >= MAX_SEMAPHORES) {
     printf("Error: Maximum semaphore count exceeded.\n");
     return;
   }
 
   semaphores[sem_count] = sem;
+  sem_valid[sem_count] = valid;
   sem_count++;
-
-  if (limit == 0 || initial_count > limit) {
-    le_init.invalid_init = true;
-    report_detected_triggered("H35");
-  }
 }
 
 void on_CVE_2021_3329() {
-  // CVE-2021-3329
   report_reached("FW54");
   uint32_t sem = 0x20002f7c;
   bool init = false;
@@ -116,18 +124,24 @@ void on_z_impl_k_sem_take() {
 
   for (int i = 0; i < sem_count; i++) {
     if (semaphores[i] == sem) {
-      init = true;
+      init = sem_valid[i];
       break;
     }
   }
 
-  if (!init) {
+  uint32_t wait_q_head = frb_mem_read(sem, 4);
+
+  if (!init && wait_q_head == 0) {
     report_detected_triggered("H33");
   }
 }
 
 void on_isr_state_enter() { isr_state.depth += 1; }
-void on_isr_state_exit() { isr_state.depth -= 1; }
+void on_isr_state_exit() {
+  if (isr_state.depth > 0) {
+    isr_state.depth -= 1;
+  }
+}
 
 void on_net_buf_alloc_len_ret_check_nullptr_in_isr() {
   // new-Bug-hci_prio_event_alloc_err_handling
@@ -175,30 +189,16 @@ bool fifo_contains(uint32_t fifo_addr, uint32_t buf) {
 }
 
 void on_bt_buf_get_cmd_complete_sent_cmd_reuse() {
-  uint32_t tx_fifo = 0x20003038;
-
-  uint32_t sent_cmd_netbuf = reg_state[4];
-
-  if (fifo_contains(tx_fifo, sent_cmd_netbuf)) {
-    sent_cmd_state.is_buf_handed_out_when_in_tx_fifo = true;
-  }
-}
-
-void on_net_buf_put_check_rx_tx_fifo_state() {
-  // new-Bug-sent_cmd_shared_ref_race
   report_reached("H44");
-  if (sent_cmd_state.is_buf_handed_out_when_in_tx_fifo) {
-    uint32_t rx_fifo = 0x20003014;
-    uint32_t tx_fifo = 0x20003038;
-    uint32_t target_queue = reg_state[0];
+  uint32_t tx_buf = frb_mem_read(0x20003034, 4);
+  uint32_t tx_fifo = 0x20003038;
+  uint32_t sent_cmd_netbuf = reg_state[4];
+  uint32_t ref = frb_mem_read(sent_cmd_netbuf + 4, 1);
 
-    if (target_queue == rx_fifo) {
-      uint32_t buf_to_add = reg_state[1];
-      if (fifo_contains(tx_fifo, buf_to_add)) {
-        report_detected_triggered("H44");
-        sent_cmd_state.bug = true;
-      }
-    }
+  if (sent_cmd_netbuf == tx_buf || fifo_contains(tx_fifo, sent_cmd_netbuf) ||
+      ref == 0) {
+    sent_cmd_state.bug = true;
+    report_detected_triggered("H44");
   }
 }
 
@@ -289,6 +289,10 @@ void on_k_queue_get_poll() {
 }
 
 void on_le_init_check_1() {
+  if (reg_state[0] != 0) {
+    return;
+  }
+
   uint32_t rsp_ptr_ptr = reg_state[13] + 4;
   uint32_t buf = frb_mem_read(rsp_ptr_ptr, 4);
 
@@ -366,23 +370,6 @@ void on_bt_att_status() {
 
   if (att == 0) {
     report_detected_triggered("H48");
-  }
-}
-
-void on_conn_auto_initiate_call_work_submit() {
-  // fixed-Bug-bt-periph-update_conn_param-work-double-submit
-  // https://github.com/zephyrproject-rtos/zephyr/commit/77b11d6
-  report_reached("H49");
-  uint32_t STRU_OFF_conn_to_update_work = 0x50;
-  uint32_t STRU_OFF_work_to_timeout = 0xC;
-  uint32_t conn = reg_state[4];
-
-  uint32_t update_work = conn + STRU_OFF_conn_to_update_work;
-  uint32_t to = update_work + STRU_OFF_work_to_timeout;
-
-  uint32_t timeout_list = 0x20003148;
-  if (fifo_contains(timeout_list, to)) {
-    report_detected_triggered("H49");
   }
 }
 
@@ -541,49 +528,69 @@ void on_net_buf_simple_push() {
   }
 }
 
-void z_fatal_error() {
-  report_reached("ERROR-Bug-z_fatal_error");
-  report_detected_triggered("ERROR-Bug-z_fatal_error");
+uint32_t rx_thread_buf = 0;
+
+void on_h4_read_payload_fifo_read() {
+  report_reached("FRB76");
+  uint32_t rx_buf = frb_mem_read(0x20003010, 4);
+  uint32_t tail = reg_state[1];
+  uint32_t remaining = reg_state[2];
+  uint32_t size = frb_mem_read(rx_buf + 14, 2);
+  uint32_t buf_start = frb_mem_read(rx_buf + 16, 4);
+
+  if (tail + remaining > buf_start + size) {
+    report_detected_triggered("FRB76");
+  }
+}
+
+void on_h4_rx_thread_get_rx() { rx_thread_buf = reg_state[0]; }
+
+void on_h4_rx_thread_copy_hdr() {
+  report_reached("FRB77");
+  uint32_t rx_buf = frb_mem_read(0x20003010, 4);
+
+  if (rx_buf != rx_thread_buf) {
+    report_detected_triggered("FRB77");
+  }
 }
 
 void register_reflection_points() {
-    frb_add_reflection_point(0x0000affc, on_semaphore_init);
-    frb_add_reflection_point(0x00002cf4, on_bt_init);
-    frb_add_reflection_point(0x00003648, on_CVE_2021_3329);
-    frb_add_reflection_point(0x00007248, on_z_impl_k_sem_take);
-    frb_add_reflection_point(0x000076ec, on_timeout_callback);
-    frb_add_reflection_point(0x000035c4, on_tx_free);
-    frb_add_reflection_point(0x0000a61e, on_net_buf_simple_push);
-    frb_add_reflection_point(0x00007574, on_z_add_timeout);
-    frb_add_reflection_point(0x0000b0fe, on_k_delayed_work_init);
-    frb_add_reflection_point(0x00002cce, on_le_init_check_1);
-    frb_add_reflection_point(0x00002dc2, on_le_init_check_2);
-    frb_add_reflection_point(0x00007248, on_le_init_sem_take);
+    frb_add_reflection_point(0x0000aff8, on_semaphore_init);
+    frb_add_reflection_point(0x00002cf0, on_bt_init);
+    frb_add_reflection_point(0x00003644, on_CVE_2021_3329);
+    frb_add_reflection_point(0x00007244, on_z_impl_k_sem_take);
+    frb_add_reflection_point(0x000076e8, on_timeout_callback);
+    frb_add_reflection_point(0x000035c0, on_tx_free);
+    frb_add_reflection_point(0x0000a61a, on_net_buf_simple_push);
+    frb_add_reflection_point(0x00007570, on_z_add_timeout);
+    frb_add_reflection_point(0x0000b0fa, on_k_delayed_work_init);
+    frb_add_reflection_point(0x00002cca, on_le_init_check_1);
+    frb_add_reflection_point(0x00002dbe, on_le_init_check_2);
+    frb_add_reflection_point(0x00007244, on_le_init_sem_take);
     frb_add_reflection_point(0x00001914, on_isr_state_enter);
     frb_add_reflection_point(0x00001b28, on_isr_state_exit);
-    frb_add_reflection_point(0x0000599a, on_net_buf_alloc_len_ret_check_nullptr_in_isr);
-    frb_add_reflection_point(0x0000345e, on_bt_buf_get_cmd_complete_sent_cmd_reuse);
-    frb_add_reflection_point(0x0000a58a, on_net_buf_put_check_rx_tx_fifo_state);
+    frb_add_reflection_point(0x00005996, on_net_buf_alloc_len_ret_check_nullptr_in_isr);
+    frb_add_reflection_point(0x0000345a, on_bt_buf_get_cmd_complete_sent_cmd_reuse);
     frb_add_reflection_point(0x0000233c, on_bt_hci_cmd_send_sync_set_valid);
-    frb_add_reflection_point(0x00002390, on_bt_hci_cmd_send_sync_set_invalid);
+    frb_add_reflection_point(0x0000238e, on_bt_hci_cmd_send_sync_set_invalid);
     frb_add_reflection_point(0x00002192, on_bt_hci_cmd_done_check_sema_validity);
-    frb_add_reflection_point(0x00002584, on_set_le_adv_enable_legacy_send_sync);
+    frb_add_reflection_point(0x00002580, on_set_le_adv_enable_legacy_send_sync);
     frb_add_reflection_point(0x00002162, on_hci_cmd_done_state_update);
     frb_add_reflection_point(0x00001748, on_arch_swap_enter);
     frb_add_reflection_point(0x0000177c, on_z_arm_pendsv);
     frb_add_reflection_point(0x00001768, on_arch_swap_after_pendsv);
-    frb_add_reflection_point(0x0000adb8, on_k_queue_get_poll);  // corrected from 0x0000ade2 -- see H47.md
-    frb_add_reflection_point(0x000099ec, on_bt_att_sent);
-    frb_add_reflection_point(0x000043a2, on_bt_att_recv);
-    frb_add_reflection_point(0x000043a4, on_bt_att_recv);
-    frb_add_reflection_point(0x000043da, on_bt_att_recv);
-    frb_add_reflection_point(0x000099a2, on_bt_att_status);
-    frb_add_reflection_point(0x000027f2, on_conn_auto_initiate_call_work_submit);
-    frb_add_reflection_point(0x00003940, on_bt_conn_add_le_work_init);
-    frb_add_reflection_point(0x0000993c, on_bt_att_chan_req_send);
+    frb_add_reflection_point(0x0000adb4, on_k_queue_get_poll);
+    frb_add_reflection_point(0x000099e8, on_bt_att_sent);
+    frb_add_reflection_point(0x0000439e, on_bt_att_recv);
+    frb_add_reflection_point(0x000043d6, on_bt_att_recv);
+    frb_add_reflection_point(0x0000999e, on_bt_att_status);
+    frb_add_reflection_point(0x0000393c, on_bt_conn_add_le_work_init);
+    frb_add_reflection_point(0x00009938, on_bt_att_chan_req_send);
     frb_add_reflection_point(0x0000214e, on_cmd_data_index);
     frb_add_reflection_point(0x000022da, on_cmd_data_index);
     frb_add_reflection_point(0x0000233c, on_cmd_data_index);
-    frb_add_reflection_point(0x00002584, on_cmd_data_index);
-    frb_add_reflection_point(0x0000aad2, z_fatal_error);
+    frb_add_reflection_point(0x00002580, on_cmd_data_index);
+    frb_add_reflection_point(0x00000fbc, on_h4_read_payload_fifo_read);
+    frb_add_reflection_point(0x00000e10, on_h4_rx_thread_get_rx);
+    frb_add_reflection_point(0x00000e66, on_h4_rx_thread_copy_hdr);
 }

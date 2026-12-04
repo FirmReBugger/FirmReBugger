@@ -81,11 +81,10 @@ void BUG_MF21() {
     }
 }
 
-void BUG_FP_MF22() {
-    // Uninitialized RTC Overflow Callback
-    report_reached("FP_MF22");
+void BUG_FP_FRB75() {
+    report_reached("FP_FRB75");
     if (reg_state[3] == 0x0) {
-        report_detected_triggered("FP_MF22");
+        report_detected_triggered("FP_FRB75");
     }
 }
 
@@ -93,8 +92,8 @@ void register_reflection_points() {
     frb_add_reflection_point(0x0001372a, BUG_MF22);
     frb_add_reflection_point(0x0001356c, BUG_MF20);
     frb_add_reflection_point(0x000168f6, BUG_MF21);
-    frb_add_reflection_point(0x00012aa6, BUG_FP_MF22);
-    frb_add_reflection_point(0x00012a8e, BUG_FP_MF22);
+    frb_add_reflection_point(0x00012aa6, BUG_FP_FRB75);
+    frb_add_reflection_point(0x00012a8e, BUG_FP_FRB75);
     frb_add_reflection_point(0x0001a0cc, BUG_MF19);
     frb_add_reflection_point(0x00019488, BUG_MF19_flush);
 }

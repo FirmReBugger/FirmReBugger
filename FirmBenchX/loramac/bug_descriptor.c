@@ -30,10 +30,6 @@ void BUG_H18() {
 
 void on_LoRaMacCryptoHandleJoinAccept() {
   report_reached("FP_FRB25");
-  // joinEUI = SecureElementGetJoinEui() = SeNvm+8 when SeNvm is still NULL
-  // (uninitialized SecureElement context) - not exactly 0, so check for any
-  // implausibly-small pointer, not just literal NULL. Proven via TriAgent
-  // triage of crash 0x80085f3_0x80085fe_read_error (see bug_analysis/bugs/FRB25.md).
   if (reg_state[3] < 0x1000) {
     report_detected_triggered("FP_FRB25");
   }
@@ -41,37 +37,24 @@ void on_LoRaMacCryptoHandleJoinAccept() {
 
 void on_GetLastFcntDown() {
   report_reached("FP_FRB26");
-  if (reg_state[3] == 0) {
+  if (frb_mem_read(0x200016b0, 4) == 0) {
     report_detected_triggered("FP_FRB26");
   }
 }
 
-void mcpsidication_failed() {
-  report_reached("FP_FRB58");
-  report_detected_triggered("FP_FRB58");
+static uint32_t frb69_package_base;
+static uint32_t frb69_argument_slots;
+
+void frb69_capture_package_bounds() {
+  frb69_package_base = reg_state[3];
+  frb69_argument_slots = frb_mem_read(reg_state[3], 1);
 }
 
-// FRB60: cbpprintf_external trusts an inline-string argument index from the
-// package and writes a string pointer to package_base + index*4 without
-// checking the package's declared argument-word count.
-static uint32_t frb60_package_base;
-static uint32_t frb60_argument_slots;
-
-void frb60_capture_package_bounds() {
-  // Capture the immutable header before any pointer-patching store can
-  // overwrite byte zero of the package itself.
-  frb60_package_base = reg_state[3];
-  frb60_argument_slots = frb_mem_read(reg_state[3], 1);
-}
-
-void frb60_cbpprintf_external_unbounded_index() {
-  report_reached("FRB60");
-  // At the store, r3 is the inline-string word index and r5 is the package
-  // base. Use the entry snapshot because an earlier bad index can rewrite the
-  // live header and make a later out-of-bounds index appear in bounds.
-  if (reg_state[5] == frb60_package_base &&
-      reg_state[3] >= frb60_argument_slots) {
-    report_detected_triggered("FRB60");
+void frb69_cbpprintf_external_unbounded_index() {
+  report_reached("FRB69");
+  if (reg_state[5] == frb69_package_base &&
+      reg_state[3] >= frb69_argument_slots) {
+    report_detected_triggered("FRB69");
   }
 }
 
@@ -120,7 +103,7 @@ void frb69_cbpprintf_corrupt_package() {
 // call site so unrelated strlen callers are never attributed to FRB69.
 void frb69_cbvprintf_corrupt_string_argument() {
   report_reached("FRB69");
-  uint32_t string = reg_state[3];
+  uint32_t string = reg_state[0];
   bool from_cbvprintf = reg_state[14] == 0x080018bd;
   bool in_flash = string >= 0x08000000 && string < 0x08040000;
   bool in_sram = string >= 0x20000000 && string < 0x20010000;
@@ -132,11 +115,10 @@ void frb69_cbvprintf_corrupt_string_argument() {
 void register_reflection_points() {
     frb_add_reflection_point(0x08006c62, BUG_H18);
     frb_add_reflection_point(0x080085fe, on_LoRaMacCryptoHandleJoinAccept);
-    frb_add_reflection_point(0x080081fc, on_GetLastFcntDown);
-    frb_add_reflection_point(0x080030b2, mcpsidication_failed);
-    frb_add_reflection_point(0x0800bb86, frb60_capture_package_bounds);
-    frb_add_reflection_point(0x0800bbc4, frb60_cbpprintf_external_unbounded_index);
+    frb_add_reflection_point(0x080081d0, on_GetLastFcntDown);
+    frb_add_reflection_point(0x0800bb86, frb69_capture_package_bounds);
+    frb_add_reflection_point(0x0800bbc4, frb69_cbpprintf_external_unbounded_index);
     frb_add_reflection_point(0x0800206c, frb69_ids_print_unbounded_level);
     frb_add_reflection_point(0x080021fc, frb69_cbpprintf_corrupt_package);
-    frb_add_reflection_point(0x08000bb6, frb69_cbvprintf_corrupt_string_argument);
+    frb_add_reflection_point(0x08000bb4, frb69_cbvprintf_corrupt_string_argument);
 }

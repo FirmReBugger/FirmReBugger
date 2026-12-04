@@ -25,3 +25,11 @@ out-of-bounds memory access and corruption of kernel objects and callback
 pointers, causing denial of service or control-flow corruption. The concurrency
 defect is documented by Zephyr's upstream
 [`mpsc_pbuf` fix](https://github.com/zephyrproject-rtos/zephyr/commit/accaebb7080fefbde82e8daf147f23c74f641738).
+
+The packaged-printf decoder does not defend against such corrupted packages.
+`cbpprintf_external` reads a one-byte argument index for every appended string
+and stores the string pointer at `package + index * sizeof(int)` without
+checking the index against the argument-word count declared in the package
+header. When reused log-pool bytes, including retained hexdumps of received
+LoRaWAN payloads, are decoded as a package, an out-of-range index makes this
+store overwrite unrelated RAM such as callback pointers or kernel list state.

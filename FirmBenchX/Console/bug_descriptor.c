@@ -22,7 +22,7 @@ static void report_reached(const char* bug_id) {
 void BUG_I01() {
     report_reached("I01");
     // Missing input validation in _parse_time
-    if (reg_state[3] > 12) {
+    if (reg_state[3] > 11) {
         report_detected_triggered("I01");
     }
 }
