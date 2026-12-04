@@ -14,8 +14,8 @@ directly cover this target, but ruled out several early guesses.
 ## What it is
 
 `examples/libs/shell` (`CONTIKI_PROJECT = example`, `MODULES += os/services/shell`)
-on `TARGET=cc2538dk`, at Contiki-NG commit `c20b12cd2db707d6c07918f8b26cfeb52cf298ca`
-(`release/v4.9`), with only `cc2538_norom.patch` applied — no `cc2538_read.patch`
+on `TARGET=cc2538dk`, at Contiki-NG commit `8518cbaff6a717d02444b686a75cdb240648fbf4`
+(on the way to `release/v4.9`), with only `cc2538_norom.patch` applied — no `cc2538_read.patch`
 or `transparent_mac.patch` like the other cc2538 recipes here.
 
 ## How the commit was pinned down
@@ -41,28 +41,19 @@ against candidate commits narrowed the source revision:
   exist from commit `3fbf94d95` (2022-12-10) onward — after `v4.8`
   (2022-07-14) but before `v4.9` (2023-07-12, matching the SplITS paper's
   August 2023 publication).
-- At `release/v4.9`, dropping `cc2538_read.patch` (the reference's `read()`
-  matches the stock 232-byte DMA-based radio driver, not the ~48-byte
-  simplified version that patch installs) brings the symbol table to 782/782
-  symbols present with only 6 differing in size, and total loadable size
-  within 0.3% of the reference.
+- Dropping `cc2538_read.patch` (the reference's `read()` matches the stock
+  232-byte DMA-based radio driver, not the ~48-byte simplified version that
+  patch installs) is required at every candidate.
+- `release/v4.9` itself is too new: it leaves six symbols (`cmd_rpl_set_root`,
+  `dao_input`, `dio_input`, `frag_info`, `get_value`,
+  `process_thread_tcpip_process`) a few bytes off, and its `cmd_rpl_set_root`
+  has the `args == NULL` check that commit `a21b1d7c4` ("Check whether shell
+  command line arguments have been provided", 2023-04-26) added. The
+  reference has no such check, which is the bug `S06` hooks.
+- The boot banner in the reference reads
+  `Starting Contiki-NG-release/v4.8-625-g8518cbaff`, which names the commit
+  exactly. It is before the S06 fix, and the clean (`-dirty`-free) describe
+  string is reproduced with `MAKE_VARS=("RELSTR=release/v4.8-625-g8518cbaff")`.
 
-`--verify` still reports a large byte diff (Contiki-NG's unsorted
-module-source `wildcard()` makes link order non-reproducible across
-machines — see `firmware_builds/contiki/README.md`), and it's a much bigger
-percentage than the other five Contiki-NG recipes here because this example
-pulls in the full default module set (IPv6 router, RPL-lite, shell, radio),
-giving the unsorted per-directory `wildcard()` far more opportunities to
-reorder than the smaller null-MAC examples do. The near-exact symbol-table
-and total-size match is the signal that this is genuinely the right source,
-not the byte diff.
-
-## Still not pinned to the bit
-
-Six symbols (`cmd_rpl_set_root`, `dao_input`, `dio_input`, `frag_info`,
-`get_value`, `process_thread_tcpip_process`) differ in size by a handful of
-bytes each — likely a small config/CFLAGS difference (logging level, RPL
-timing constants, or similar) rather than a different commit, since v4.9 is
-also exactly where the SplITS paper's timeline points. `cmd_rpl_set_root`
-(the function `S06`'s raven hooks) still contains the same unchecked
-`strcmp` call regardless of the 4-byte size difference. Not chased further.
+With that commit and banner, `./build.sh --verify` reports a byte-identical
+loadable image, and the built ELF is byte-identical to the checked-in one.

@@ -11,6 +11,9 @@ reverts/backports/patches, and builds the example with `make`.
 `compare_loadable.py` compares the bytes the emulator actually loads.
 `patch_early_returns.py` (shared with the Zephyr tooling) applies each
 recipe's `EARLY_RETURNS` list as post-link `bx lr` patches by symbol.
+An optional `MAKE_VARS` bash array in a recipe is passed to `make` as extra
+variable assignments, for example `RELSTR=...` to reproduce the reference's
+`git describe` banner or `DEBUG=1` for references built with debug info.
 
 ## `FirmBench` vs `FirmBenchX`
 

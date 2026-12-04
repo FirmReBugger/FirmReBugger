@@ -9,6 +9,7 @@ source /recipe/benchmark.conf
 : "${TARGET:?missing TARGET}"
 : "${OUTPUT_ELF:?missing OUTPUT_ELF}"
 : "${BUILD_SUBPATH:=$TARGET}"
+[[ -v MAKE_VARS ]] || MAKE_VARS=()
 
 export HOME=${HOME:-/tmp/home}
 mkdir -p "$HOME" /out
@@ -48,13 +49,13 @@ done
 
 example_dir="$repo/examples/$EXAMPLE"
 rm -rf "$example_dir/build"
-make -C "$example_dir" TARGET="$TARGET" distclean all
+make -C "$example_dir" TARGET="$TARGET" "${MAKE_VARS[@]}" distclean all
 
 build_dir="$example_dir/build/$BUILD_SUBPATH"
 if [[ ! -f "$build_dir/$APPLICATION.bin" ]]; then
     # Some Contiki-NG versions' `all` target does not chain to `.bin`; ask
     # for it explicitly. The pattern rule only matches the full build path.
-    make -C "$example_dir" TARGET="$TARGET" "build/$BUILD_SUBPATH/$APPLICATION.bin"
+    make -C "$example_dir" TARGET="$TARGET" "${MAKE_VARS[@]}" "build/$BUILD_SUBPATH/$APPLICATION.bin"
 fi
 
 cp "$build_dir/$APPLICATION.elf" "/out/$OUTPUT_ELF"
