@@ -65,7 +65,6 @@ If the prebuilt images fail to run on your system, fall back to the non-prebuilt
 ```bash
 git clone https://github.com/FirmReBugger/FirmReBugger
 cd FirmReBugger
-export FIRMREBUGGER_BASE_DIR=$(pwd)
 # Follow the steps and build all fuzzers
 uv run frb build
 # If a fuzzer fails to build, retry building it individually.
@@ -118,7 +117,6 @@ The engine owns all fuzzing/triage containers and keeps its state in `.frb/frb.d
 
 ```bash
 cd FirmReBugger
-export FIRMREBUGGER_BASE_DIR=$(pwd)
 # Fuzz your choice of binaries with
 uv run frb fuzz -h
 
@@ -142,7 +140,7 @@ uv run frb charting-tool
 - If fuzzing sessions die prematurely, check the logs at:
 
 ```
-$FIRMREBUGGER_BASE_DIR/outputs/<run_name>/<benchmark>-<binary>-<fuzzer>/fuzzing_logs/
+outputs/<run_name>/<benchmark>-<binary>-<fuzzer>/fuzzing_logs/
 ```
 
 - Fuzzers create millions of small files. Once a job has been triaged, the engine packs each `output-XX/` folder into `output-XX.tar.zst` to free inodes (it is unpacked again automatically if you re-triage). To pack existing results:
@@ -166,7 +164,6 @@ $FIRMREBUGGER_BASE_DIR/outputs/<run_name>/<benchmark>-<binary>-<fuzzer>/fuzzing_
 
 ```bash
 cd FirmReBugger
-export FIRMREBUGGER_BASE_DIR=$(pwd)
 uv run frb --help
 uv run frb fuzz --help
 uv run frb build --help

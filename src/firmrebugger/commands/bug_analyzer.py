@@ -66,7 +66,7 @@ def generate_frb_report(fuzzing_results_dir, descriptor_path):
     bug_list = extract_bug_ids(descriptor_path)
     bench_info = get_bench_info(fuzzing_results_dir)
 
-    symbols_path = os.path.join(fuzzing_results_dir, "symbols.txt")
+    symbols_path = os.path.abspath(os.path.join(fuzzing_results_dir, "symbols.txt"))
     if os.path.isfile(symbols_path):
         print(f"Found symbols file: {symbols_path}")
         os.environ["FIRMREBUGGER_SYMBOLS"] = symbols_path

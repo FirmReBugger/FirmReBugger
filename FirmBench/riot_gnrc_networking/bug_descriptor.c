@@ -174,6 +174,47 @@ void FRB82() {
   }
 }
 
+void confirm_tx_after_impossible_rf_event() {
+  if (reg_state[1] != 0) {
+    return;
+  }
+  report_reached("FP_FRB31");
+  if (frb_mem_read(0x200003b0, 1) != 2) {
+    report_detected_triggered("FP_FRB31");
+  }
+}
+void set_rx_after_impossible_rf_event() {
+  report_reached("FP_FRB31");
+  if ((int32_t)reg_state[0] < 0 && frb_mem_read(0x200003b0, 1) == 4) {
+    report_detected_triggered("FP_FRB31");
+  }
+}
+void FRB91_reached() {
+  report_reached("FRB91");
+}
+void FRB91() {
+  report_reached("FRB91");
+  report_detected_triggered("FRB91");
+}
+void FRB94() {
+  uint32_t hdr = reg_state[2];
+  if (hdr == 0) {
+    return;
+  }
+  report_reached("FRB94");
+  int8_t type = (int8_t)frb_mem_read(hdr + 16, 1);
+  uint32_t size = frb_mem_read(hdr + 8, 4);
+  if (type == 2 && size < 40) {
+    report_detected_triggered("FRB94");
+  }
+}
+void FP_FRB103() {
+  report_reached("FP_FRB103");
+  uint32_t fbuf = reg_state[0];
+  if (frb_mem_read(fbuf, 4) == 0) {
+    report_detected_triggered("FP_FRB103");
+  }
+}
 void register_reflection_points() {
     frb_add_reflection_point(0x00204b5e, FRB82);
     frb_add_reflection_point(0x0020c994, H19);
@@ -186,7 +227,15 @@ void register_reflection_points() {
     frb_add_reflection_point(0x0020f7b8, H26);
     frb_add_reflection_point(0x0020dd20, H27);
     frb_add_reflection_point(0x00200b4a, impossible_rf_event_assert);
+    frb_add_reflection_point(0x00200786, impossible_rf_event_assert);
+    frb_add_reflection_point(0x002008c8, confirm_tx_after_impossible_rf_event);
+    frb_add_reflection_point(0x00211d86, set_rx_after_impossible_rf_event);
     frb_add_reflection_point(0x0021415a, FRB68);
     frb_add_reflection_point(0x00200468, rfcore_assert_with_contended_stdio);
     frb_add_reflection_point(0x0020fbde, FRB37);
+    frb_add_reflection_point(0x00202688, FRB91_reached);
+    frb_add_reflection_point(0x0020271e, FRB91_reached);
+    frb_add_reflection_point(0x0020268c, FRB91);
+    frb_add_reflection_point(0x0020e988, FRB94);
+    frb_add_reflection_point(0x0020e80c, FP_FRB103);
 }

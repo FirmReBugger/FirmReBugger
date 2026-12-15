@@ -45,6 +45,28 @@ void FP_FRB46() {
     }
 }
 
+static bool stm32f103rc_mapped(uint32_t a) {
+  return a < 0x00040000 ||
+         (a >= 0x08000000 && a < 0x08040000) ||
+         (a >= 0x1FFFF000 && a < 0x1FFFF810) ||
+         (a >= 0x20000000 && a < 0x2000C000) ||
+         (a >= 0x22000000 && a < 0x22180000) ||
+         (a >= 0x40000000 && a < 0x60000000) ||
+         (a >= 0xE0000000 && a < 0xE0100000);
+}
+
+void FRB90() {
+  report_reached("FRB90");
+  if (!stm32f103rc_mapped(reg_state[3] + reg_state[4])) {
+    report_detected_triggered("FRB90");
+  }
+}
+
+void line_read_memory_byte() {
+  FP_FRB46();
+  FRB90();
+}
+
 void FRB70() {
     report_reached("FRB70");
     if (reg_state[3] == 0) {
@@ -52,10 +74,18 @@ void FRB70() {
     }
 }
 
+void on_flash_program_halfword_store() {
+    report_reached("FP_FRB100");
+    if (reg_state[0] >= 0x0803f800u && reg_state[0] < 0x08040000u) {
+        report_detected_triggered("FP_FRB100");
+    }
+}
+
 void register_reflection_points() {
+    frb_add_reflection_point(0x08004c00, on_flash_program_halfword_store);
     frb_add_reflection_point(0x0800babc, FRB38);
     frb_add_reflection_point(0x0800b7a4, FRB39);
     frb_add_reflection_point(0x0800b7de, FRB39);
-    frb_add_reflection_point(0x0800bb14, FP_FRB46);
+    frb_add_reflection_point(0x0800bb14, line_read_memory_byte);
     frb_add_reflection_point(0x080096e6, FRB70);
 }

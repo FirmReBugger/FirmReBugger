@@ -2,6 +2,7 @@ import glob
 import io
 import os
 import shutil
+import subprocess
 import sys
 import tarfile
 import threading
@@ -90,6 +91,23 @@ def get_seeds(zst_path):
     return queue, crashes
 
 
+def crash_reproduces(corpus_path, seed_path):
+    try:
+        result = subprocess.run(
+            ["hoedur-dict-arm", "--import-config", corpus_path, "run", seed_path],
+            capture_output=True,
+            text=True,
+            timeout=120,
+            cwd=os.path.join(os.path.dirname(corpus_path), "tmp"),
+        )
+    except subprocess.TimeoutExpired:
+        return True
+    output = f"{result.stdout}\n{result.stderr}"
+    if "Result:" not in output:
+        return True
+    return "Result: Crash" in output
+
+
 def check_env_setup():
     if "FIRMREBUGGER_CONFIG" not in os.environ:
         raise EnvironmentError(
@@ -168,6 +186,7 @@ def hoedur_analyzer(
                             Crash,
                             10,
                             metadata={"corpus_path": corpus_path},
+                            retry_empty=Crash,
                         )
                     )
 
@@ -175,10 +194,19 @@ def hoedur_analyzer(
                     result = future.result()
                     if result is None:
                         continue
-                    seed_path, bugs_triggered, bugs_reached, time_val, elapsed, errors = (
-                        result
-                    )
+                    (
+                        seed_path,
+                        bugs_triggered,
+                        bugs_reached,
+                        time_val,
+                        elapsed,
+                        errors,
+                    ) = result
                     execution_times.append(elapsed)
+
+                    reproduced = True
+                    if Crash and not bugs_triggered:
+                        reproduced = crash_reproduces(corpus_path, seed_path)
 
                     run_data = update_bug_data(
                         run_data,
@@ -187,10 +215,13 @@ def hoedur_analyzer(
                         bugs_triggered=bugs_triggered,
                         bugs_reached=bugs_reached,
                         Crash=Crash,
+                        reproduced=reproduced,
                     )
 
                     progress["completed"] += 1
-                    progress["ungrouped_crashes"] = len(run_data[0]["ungrouped_crashes"])
+                    progress["ungrouped_crashes"] = len(
+                        run_data[0]["ungrouped_crashes"]
+                    )
     except Exception as exc:
         progress["failed"] = True
         progress["failure_message"] = str(exc)
@@ -199,7 +230,9 @@ def hoedur_analyzer(
     finally:
         stop_event.set()
         printer_thread.join()
-        shutil.rmtree(os.path.join(os.path.dirname(corpus_path), "tmp"), ignore_errors=True)
+        shutil.rmtree(
+            os.path.join(os.path.dirname(corpus_path), "tmp"), ignore_errors=True
+        )
 
     if failure_exc is not None:
         print(

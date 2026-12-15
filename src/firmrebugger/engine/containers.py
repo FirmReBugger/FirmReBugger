@@ -168,7 +168,7 @@ def memory_options(job: Job) -> dict:
 
 class ContainerRunner:
     def __init__(self):
-        self.client = docker.from_env()
+        self.client = docker.from_env(timeout=get_settings().docker_timeout)
 
     def by_run(self) -> dict[str, Container]:
         containers = self.client.containers.list(all=True, filters={"label": LABEL_RUN})

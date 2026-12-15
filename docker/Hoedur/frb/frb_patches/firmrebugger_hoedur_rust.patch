@@ -134,3 +134,32 @@ index 3ea7c12..e3a9b78 100644
 +        Ok(())
 +    }
 +}
+diff --git a/qemu-rs/src/interrupt.rs b/qemu-rs/src/interrupt.rs
+index 2568ebb..54fbb80 100644
+--- a/qemu-rs/src/interrupt.rs
++++ b/qemu-rs/src/interrupt.rs
+@@ -10,6 +10,12 @@ pub fn request_interrupt_injection(interrupt: Exception) {
+     }
+ }
+ 
++pub(crate) fn clear_interrupt_injection() {
++    unsafe {
++        INTERRUPT.clear();
++    }
++}
++
+ pub(crate) fn inject_interrupt() -> bool {
+     while let Some(interrupt) = unsafe { INTERRUPT.pop() } {
+         let cpu = crate::qcontrol::cpu_mut();
+diff --git a/qemu-rs/src/snapshot.rs b/qemu-rs/src/snapshot.rs
+index c63d254..8dcf487 100644
+--- a/qemu-rs/src/snapshot.rs
++++ b/qemu-rs/src/snapshot.rs
+@@ -383,6 +383,7 @@ impl Snapshot {
+         self.cpu.restore().context("restore CPU snapshot")?;
+         self.bitmap.restore_snapshot();
+         set_last_location(self.last_location);
++        crate::interrupt::clear_interrupt_injection();
+ 
+         Ok(())
+     }

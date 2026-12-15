@@ -23,9 +23,3 @@ returned as a complete datagram and dereferenced by later processing.
 
 Any node that can send IPv6 packets to the device can trigger it with one
 packet: an IPv6 header with payload length 8 followed by a Fragment header.
-
-# Source
-
-CVE-2025-66646 (GHSA-v8gx-q9m6-5xm9). Fixed upstream in RIOT commit
-8af2f50a7d ("gnrc_ipv6_ext_frag: disregard empty fragments"), which releases
-the packet when `pkt->size == 0` after the header is marked.

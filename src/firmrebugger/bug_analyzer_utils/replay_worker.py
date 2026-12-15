@@ -658,6 +658,9 @@ class _DescriptorResetter:
                 raise
 
 
+REPLAY_TIMEOUT_RETRY_FACTOR = 6
+
+
 def replay_as_tuple(
     pool,
     command,
@@ -669,35 +672,77 @@ def replay_as_tuple(
     env=None,
     cwd=None,
     metadata=None,
+    retry_empty=False,
+    not_reproduced=None,
 ):
+    parsed, result = _replay_once(
+        pool, command, seed_path, time_val, crash, timeout, env, cwd, metadata
+    )
+    if retry_empty and not parsed[1] and not parsed[2]:
+        parsed, result = _replay_once(
+            pool, command, seed_path, time_val, crash, timeout, env, cwd, metadata
+        )
+    if (
+        crash
+        and not_reproduced is not None
+        and not result.timed_out
+        and result.returncode is not None
+        and 0 <= result.returncode < 128
+    ):
+        not_reproduced.add(seed_path)
+    return parsed
 
+
+def _replay_once(pool, command, seed_path, time_val, crash, timeout, env, cwd, metadata):
     from firmrebugger.bug_analyzer_utils.common import parse_replay_output
 
-    result = pool.replay(
-        command,
-        seed_path,
-        timeout,
-        env=env,
-        cwd=cwd,
-        mode="crash" if crash else "queue",
-        timing=time_val,
-        metadata=metadata,
-    )
-    if result.timed_out:
-        print(
-            f"[replay_worker] Timeout ({timeout}s) exceeded for seed: {seed_path} — skipping."
+    for limit in (timeout, timeout * REPLAY_TIMEOUT_RETRY_FACTOR):
+        result = pool.replay(
+            command,
+            seed_path,
+            limit,
+            env=env,
+            cwd=cwd,
+            mode="crash" if crash else "queue",
+            timing=time_val,
+            metadata=metadata,
         )
-        return seed_path, [], [], time_val, result.elapsed, []
-    return parse_replay_output(
-        seed_path,
-        result.stdout,
-        result.stderr,
-        time_val,
-        result.elapsed,
-        crash,
-        result.returncode,
-        result.reached_ids,
-        result.triggered_ids,
+        if not result.timed_out:
+            break
+        print(
+            f"[replay_worker] Timeout ({limit}s) exceeded for seed: {seed_path}",
+            file=sys.__stderr__,
+            flush=True,
+        )
+    if result.timed_out:
+        if crash:
+            parsed = parse_replay_output(
+                seed_path,
+                result.stdout,
+                result.stderr,
+                time_val,
+                result.elapsed,
+                crash,
+                None,
+                result.reached_ids,
+                result.triggered_ids,
+            )
+            if parsed[1]:
+                return parsed, result
+        return (seed_path, [], [], time_val, result.elapsed, []), result
+    return (
+        parse_replay_output(
+            seed_path,
+            result.stdout,
+            result.stderr,
+            time_val,
+            result.elapsed,
+            crash,
+            result.returncode,
+            result.reached_ids,
+            result.triggered_ids,
+        ),
+        result,
     )
 
 

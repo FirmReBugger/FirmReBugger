@@ -39,7 +39,7 @@ void BUG_FP_FW21() {
 void BUG_FP_FW22() {
     report_reached("FP_FW22");
     // (FP) Uninitialized use of hi2c->pBuffPtr in I2C_ITError
-    if (reg_state[2] == 0) {
+    if (reg_state[2] == 0 || frb_mem_read(reg_state[4] + 0x3d, 1) == 0x20) {
         report_detected_triggered("FP_FW22");
     }
 }
@@ -48,20 +48,18 @@ void BUG_FP_FW22() {
 #define GATEWAY_EBSS 0x200009f8u
 #define GATEWAY_ESTACK 0x20005000u
 
-static int pwm_start_active = 0;
-
-void FW23_pwm_start_enter() {
-    pwm_start_active = 1;
-}
-
-void FW23_pwm_start_exit() {
-    pwm_start_active = 0;
-}
-
 void check_FW23_use() {
     report_reached("FW23");
     uint32_t htim = reg_state[0];
-    if (!pwm_start_active && htim >= GATEWAY_EBSS && htim < GATEWAY_ESTACK) {
+    if (htim >= GATEWAY_EBSS && htim < GATEWAY_ESTACK) {
+        report_detected_triggered("FW23");
+    }
+}
+
+void check_FW23_timer_obj() {
+    report_reached("FW23");
+    uint32_t htim = reg_state[0];
+    if (htim >= GATEWAY_EBSS && htim < GATEWAY_ESTACK) {
         report_detected_triggered("FW23");
     }
 }
@@ -119,20 +117,20 @@ void BUG_FRB03() {
 void BUG_FP_FRB04() {
     report_reached("FP_FRB04");
     // Uninitialized DMA use in I2C_MasterReceive_BTF
-    if (reg_state[3] == 0) {
+    if (reg_state[3] == 0 || frb_mem_read(reg_state[0] + 0x3d, 1) != 0x22) {
         report_detected_triggered("FP_FRB04");
     }
 }
 
 void register_reflection_points() {
-    frb_add_reflection_point(0x08007124, FW23_pwm_start_enter);
-    frb_add_reflection_point(0x080071b4, FW23_pwm_start_exit);
     frb_add_reflection_point(0x08002fc6, BUG_FW12);
     frb_add_reflection_point(0x08008796, BUG_FP_FW21);
     frb_add_reflection_point(0x08008770, BUG_FP_FW21);
     frb_add_reflection_point(0x0800501c, BUG_FP_FW22);
     frb_add_reflection_point(0x0800501c, BUG_FRB03);
     frb_add_reflection_point(0x08005e7a, check_FW23_use);
+    frb_add_reflection_point(0x08007768, check_FW23_timer_obj);
+    frb_add_reflection_point(0x08007782, check_FW23_timer_obj);
     frb_add_reflection_point(0x080033fc, BUG_E01_report_firmware);
     frb_add_reflection_point(0x08003424, BUG_E01_string_data);
     frb_add_reflection_point(0x08003422, BUG_MF01);
@@ -140,4 +138,7 @@ void register_reflection_points() {
     frb_add_reflection_point(0x080050da, BUG_FP_FRB01);
     frb_add_reflection_point(0x08004f8e, BUG_FP_FRB02);
     frb_add_reflection_point(0x08004e5e, BUG_FP_FRB04);
+    frb_add_reflection_point(0x08004e90, BUG_FP_FRB04);
+    frb_add_reflection_point(0x08004ef0, BUG_FP_FRB04);
+    frb_add_reflection_point(0x08004f06, BUG_FP_FRB04);
 }

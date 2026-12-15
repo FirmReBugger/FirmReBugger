@@ -10,7 +10,11 @@ from lifelines import KaplanMeierFitter
 from lifelines.utils import restricted_mean_survival_time as rmst
 
 from firmrebugger.common import get_frb_base_dir, get_run_output_dir
-from firmrebugger.report_loader import load_report
+from firmrebugger.report_loader import (
+    load_report,
+    multi_raven_crashes,
+    single_raven_detected,
+)
 
 
 _BUG_ID_LITERAL_RE = re.compile(
@@ -387,6 +391,7 @@ class BugTableEntry:
         self.fuzzer = ""
         self.stats = defaultdict(list)  # bug_id -> list of BugDetails
         self.multi_raven = defaultdict(list)
+        self.multi_affected = set()
         self.num_trials = None
         self.trial_time = None
 
@@ -402,17 +407,27 @@ class BugTableEntry:
                 raise KeyError("Missing 'Campaign' key")
 
             for run, run_data in report_data["Campaign"].items():
+                multi = set() if ignore_multi_raven else multi_raven_crashes(run_data)
+                records = (
+                    []
+                    if ignore_multi_raven
+                    else [r for b in run_data for r in b.get("multi_raven_crashes") or []]
+                )
+                for record in records:
+                    ravens = list(record.get("ravens") or [])
+                    crash = os.path.basename(str(record.get("crash", "")))
+                    for raven in dict.fromkeys(ravens):
+                        self.multi_raven[raven].append(
+                            {"run": run, "crash": crash, "ravens": ravens}
+                        )
                 for bug in run_data:
-                    for record in bug.get("multi_raven_crashes") or []:
-                        ravens = list(record.get("ravens") or [])
-                        crash = os.path.basename(str(record.get("crash", "")))
-                        for raven in dict.fromkeys(ravens):
-                            self.multi_raven[raven].append(
-                                {"run": run, "crash": crash, "ravens": ravens}
-                            )
                     bug_id = bug.get("bug_id")
                     if not bug_id:
                         continue
+                    if multi and single_raven_detected(bug, multi) != bug.get(
+                        "detected"
+                    ):
+                        self.multi_affected.add(bug_id)
 
                     bug_detail = BugDetails(
                         self.fuzzer,
@@ -466,6 +481,7 @@ class BugTableEntry:
                         [d.bug_detected for d in details]
                     ),
                     "multiRavenCrashes": self.multi_raven.get(bug_id, []),
+                    "multiRavenAffectsDetected": bug_id in self.multi_affected,
                 }
                 for bug_id, details in self.stats.items()
             },
@@ -540,6 +556,7 @@ def get_table_json(
                 "meanDetected": bug_stats["meanDetected"],
                 "runs": bug_stats["runs"],
                 "multiRavenCrashes": bug_stats["multiRavenCrashes"],
+                "multiRavenAffectsDetected": bug_stats["multiRavenAffectsDetected"],
             }
 
     selected_binaries = list(dict.fromkeys(selected_binaries or []))

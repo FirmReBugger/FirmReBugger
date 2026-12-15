@@ -20,6 +20,11 @@ use crate::{
 
 const PREFIX: &str = "FRB_WORKER\t";
 
+extern "C" {
+    #[link_name = "stdout"]
+    static mut C_STDOUT: *mut libc::FILE;
+}
+
 type Target = CortexmTarget<icicle_cortexm::mmio::FuzzwareMmioHandler<MultiStream>>;
 
 struct Session {
@@ -160,6 +165,7 @@ fn replay_child(session: &mut Session, seed_path: &str, timeout: f64) -> Result<
         unsafe {
             libc::dup2(stdout.as_raw_fd(), libc::STDOUT_FILENO);
             libc::dup2(stderr.as_raw_fd(), libc::STDERR_FILENO);
+            libc::setvbuf(C_STDOUT, std::ptr::null_mut(), libc::_IONBF, 0);
         }
         let target = session.target.take().expect("replay target missing");
         let vm = session.vm.take().expect("replay VM missing");

@@ -28,8 +28,3 @@ node; one oversized FRAGN fragment is enough.
 Fuzzware reported this bug as crash #61 (`POC-max-size-check`) and filed it
 with the fragmentation bugs fixed alongside CVE-2019-8359. The
 truncated-fragment underflow at the same copy is HAL01.
-
-# Source
-
-Reported with HALucinator's 2019 Contiki-NG CVEs. Fixed in Contiki-NG commit
-0a54352 (`len > SICSLOWPAN_FRAGMENT_SIZE` check in `store_fragment`).

@@ -1,3 +1,4 @@
+import json
 import os
 import re
 import shutil
@@ -141,15 +142,34 @@ def _prepare_dice_compat_paths(output_path):
             print(f"Warning: Could not place ELF at {expected_elf_path}: {e}")
 
 
+def _model_is_valid(folder_path):
+    model_path = os.path.join(folder_path, "peripheral_model.json")
+    try:
+        with open(model_path, "r") as file:
+            json.load(file)
+    except Exception:
+        return False
+    return True
+
+
 def final_model(path="."):
-    max_num = None
-    for name in os.listdir(path):
-        folder_path = os.path.join(path, name)
-        if os.path.isdir(folder_path) and name.isdigit():
-            n = int(name)
-            if (max_num is None) or (n > max_num):
-                max_num = n
-    return max_num
+    rounds = sorted(
+        (
+            int(name)
+            for name in os.listdir(path)
+            if name.isdigit() and os.path.isdir(os.path.join(path, name))
+        ),
+        reverse=True,
+    )
+    for n in rounds:
+        if _model_is_valid(os.path.join(path, str(n))):
+            if n != rounds[0]:
+                print(
+                    f"Warning: DICE model {rounds[0]} is unreadable; using model {n}",
+                    file=sys.stderr,
+                )
+            return n
+    return rounds[0] if rounds else None
 
 
 def get_time_input(seed_path, fuzzer_stats_path="outputs/fuzzer_stats"):
@@ -228,6 +248,28 @@ def _get_dice_fuzzer_stats_path(output_path, working_folder):
     return candidates[0]
 
 
+def _dice_emulator_failed(stdout, stderr):
+    if "qemu_cpu_kick_thread" in stdout or "qemu_cpu_kick_thread" in stderr:
+        return True
+    marker = "start up afl forkserver!"
+    if marker not in stdout:
+        return False
+    tail = stdout.split(marker, 1)[1]
+    lines = [
+        line
+        for line in tail.splitlines()
+        if line.strip() and not line.startswith("['") and "GLib-WARNING" not in line
+    ]
+    return not lines
+
+
+def _dice_crash_retry(stdout, stderr):
+    if _dice_emulator_failed(stdout, stderr):
+        return True
+    combined = f"{stdout}{stderr}"
+    return "TRIGGERED:" not in combined and "doneWork(" not in combined
+
+
 def dice_analyzer(
     bench_info,
     output_path,
@@ -271,13 +313,14 @@ def dice_analyzer(
     try:
         _prepare_dice_compat_paths(output_path)
 
+        not_reproduced = set()
         with ThreadPoolExecutor(max_workers=num_workers) as executor:
             futures = []
             # change dir
             os.chdir(output_path)
             model = final_model()
             for seed_path in seeds:
-                command = f"stdbuf -oL -eL ./run_fw.py {model} {seed_path}"
+                command = f"ulimit -c 0; stdbuf -oL -eL ./run_fw.py {model} {seed_path}"
                 futures.append(
                     executor.submit(
                         run_command,
@@ -285,7 +328,10 @@ def dice_analyzer(
                         seed_path,
                         get_time_input(seed_path, fuzzer_stats_path),
                         Crash,
-                        10,
+                        60 if Crash else 10,
+                        not_reproduced,
+                        "doneWork(",
+                        _dice_crash_retry if Crash else _dice_emulator_failed,
                     )
                 )
 
@@ -305,6 +351,7 @@ def dice_analyzer(
                     bugs_triggered=bugs_triggered,
                     bugs_reached=bugs_reached,
                     Crash=Crash,
+                    reproduced=seed_path not in not_reproduced,
                 )
 
                 progress["completed"] += 1

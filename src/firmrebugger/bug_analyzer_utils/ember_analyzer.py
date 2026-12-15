@@ -116,6 +116,7 @@ def ember_analyzer(
         with PersistentReplayPool(
             num_workers, descriptor_path=descriptor_path
         ) as replay_pool:
+            not_reproduced = set()
             with ThreadPoolExecutor(max_workers=num_workers) as executor:
                 futures = []
                 for seed_path in seeds:
@@ -129,6 +130,7 @@ def ember_analyzer(
                             get_time_input(seed_path),
                             Crash,
                             10,
+                            not_reproduced=not_reproduced,
                         )
                     )
 
@@ -148,6 +150,7 @@ def ember_analyzer(
                         bugs_triggered=bugs_triggered,
                         bugs_reached=bugs_reached,
                         Crash=Crash,
+                        reproduced=seed_path not in not_reproduced,
                     )
 
                     progress["completed"] += 1

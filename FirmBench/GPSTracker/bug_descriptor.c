@@ -76,7 +76,17 @@ void BUG_MF03() {
 //     report_detected_triggered("strex");
 // }
 
+extern char *getenv(const char *name);
+
+void BUG_FP_FRB93() {
+    report_reached("FP_FRB93");
+    if (getenv("HOEDUR_BASE_DIR")) {
+        report_detected_triggered("FP_FRB93");
+    }
+}
+
 void register_reflection_points() {
+    frb_add_reflection_point(0x00083f74, BUG_FP_FRB93);
     frb_add_reflection_point(0x0008424e, BUG_FW30);
     frb_add_reflection_point(0x00080ae2, BUG_FW31);
     frb_add_reflection_point(0x00080ae8, BUG_S01);

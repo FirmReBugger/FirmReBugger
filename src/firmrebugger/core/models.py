@@ -16,6 +16,7 @@ class Job(SQLModel, table=True):
     run_name: str = Field(index=True)
     duration: int
     runs: int
+    cores: int | None = None
     queue_pos: int | None = Field(default=None, index=True)
     auto_triage: bool = True
     memory_limit: int | None = None

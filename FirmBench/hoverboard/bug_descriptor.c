@@ -45,6 +45,28 @@ void FP_FRB46() {
   }
 }
 
+static bool stm32f103rc_mapped(uint32_t a) {
+  return a < 0x00040000 ||
+         (a >= 0x08000000 && a < 0x08040000) ||
+         (a >= 0x1FFFF000 && a < 0x1FFFF810) ||
+         (a >= 0x20000000 && a < 0x2000C000) ||
+         (a >= 0x22000000 && a < 0x22180000) ||
+         (a >= 0x40000000 && a < 0x60000000) ||
+         (a >= 0xE0000000 && a < 0xE0100000);
+}
+
+void FRB90() {
+  report_reached("FRB90");
+  if (!stm32f103rc_mapped(reg_state[3] + reg_state[4])) {
+    report_detected_triggered("FRB90");
+  }
+}
+
+void line_read_memory_byte() {
+  FP_FRB46();
+  FRB90();
+}
+
 void FRB70() {
   report_reached("FRB70");
   if (reg_state[3] == 0) {
@@ -56,6 +78,6 @@ void register_reflection_points() {
     frb_add_reflection_point(0x08009498, FRB38);
     frb_add_reflection_point(0x08009166, FRB39);
     frb_add_reflection_point(0x080091ae, FRB39);
-    frb_add_reflection_point(0x080094b4, FP_FRB46);
+    frb_add_reflection_point(0x080094b4, line_read_memory_byte);
     frb_add_reflection_point(0x08006f40, FRB70);
 }

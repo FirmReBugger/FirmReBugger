@@ -94,6 +94,7 @@ export function TasksTable({
   const [columnVisibility, setColumnVisibility] = useState<VisibilityState>({
     benchmark: false,
     run_name: false,
+    mode: false,
   });
   const [expanded, setExpanded] = useState<ExpandedState>({});
   const [now, setNow] = useState(Date.now());
@@ -167,6 +168,7 @@ export function TasksTable({
   const [moving, setMoving] = useState(false);
   const [campaigns, setCampaigns] = useState<string[]>([]);
   const [cpuCount, setCpuCount] = useState<number | "">("");
+  const [cpuMode, setCpuMode] = useState<"auto" | "fixed">("auto");
   const [maxCores, setMaxCores] = useState<number>(32);
   const API_URL = useApiUrl();
 
@@ -356,13 +358,14 @@ export function TasksTable({
   const confirmTriaging = async () => {
     if (jobsToTriage.length === 0) return;
 
-    if (cpuCount === "" || cpuCount < 1) {
+    const fixed = cpuMode === "fixed";
+    if (fixed && (cpuCount === "" || cpuCount < 1)) {
       toast.error("Please enter a valid CPU count");
       return;
     }
 
     const maxAllowed = Math.max(1, maxCores - 2);
-    if (cpuCount > maxAllowed) {
+    if (fixed && Number(cpuCount) > maxAllowed) {
       toast.error(`CPU count cannot exceed ${maxAllowed} (max cores - 2)`);
       return;
     }
@@ -375,7 +378,8 @@ export function TasksTable({
         benchmark: job.benchmark,
         duration: job.time,
         binary: job.binary,
-        runs: Number(cpuCount),
+        runs: Math.max(1, job.runs || 1),
+        cores: fixed ? Number(cpuCount) : null,
         mode: "Triaging",
         run_name: job.run_name,
       }));
@@ -394,7 +398,7 @@ export function TasksTable({
 
       if (response.ok) {
         toast.success(
-          `${triagingJobs.length} triaging job${triagingJobs.length === 1 ? "" : "s"} queued with ${cpuCount} CPU(s) each`,
+          `${triagingJobs.length} triaging job${triagingJobs.length === 1 ? "" : "s"} queued with ${fixed ? `${cpuCount} CPU(s) each` : "automatic CPU allocation"}`,
         );
       } else {
         toast.error(data.error || "Failed to create triaging job");
@@ -470,6 +474,7 @@ export function TasksTable({
         if (job) {
           setJobsToTriage([job]);
           setCpuCount("");
+          setCpuMode("auto");
           setTriagingDialogOpen(true);
         }
       } catch (error) {
@@ -822,6 +827,7 @@ export function TasksTable({
 
     setJobsToTriage(candidates);
     setCpuCount("");
+    setCpuMode("auto");
     setTriagingDialogOpen(true);
   };
 
@@ -1290,6 +1296,11 @@ export function TasksTable({
                                   >
                                     {task.status}
                                   </Badge>
+                                  {task.fail_reason && (
+                                    <span className="ml-2 text-xs text-red-500">
+                                      {String(task.fail_reason).replace(/_/g, " ")}
+                                    </span>
+                                  )}
                                 </TableCell>
                                 <TableCell className="font-mono text-sm">
                                   {(() => {
@@ -1854,41 +1865,69 @@ export function TasksTable({
             <DialogTitle>Queue Triaging Job</DialogTitle>
             <DialogDescription>
               Queue triaging for {jobsToTriage.length} visible fuzzing job
-              {jobsToTriage.length === 1 ? "" : "s"}. How many CPUs should each
-              triaging job use?
+              {jobsToTriage.length === 1 ? "" : "s"}. Auto lets the engine size
+              each job from the free cores when it starts; Fixed uses exactly
+              the number you enter.
             </DialogDescription>
           </DialogHeader>
           <div className="grid gap-4 py-4">
-            <div className="grid grid-cols-4 items-center gap-4">
-              <Label htmlFor="cpu-count" className="text-right">
-                CPU Count
-              </Label>
-              <div className="col-span-3 space-y-1">
-                <Input
-                  id="cpu-count"
-                  type="number"
-                  min="1"
-                  max={Math.max(1, maxCores - 2)}
-                  value={cpuCount}
-                  onChange={(e) => {
-                    const value = e.target.value;
-                    if (value === "") {
-                      setCpuCount("");
-                    } else {
-                      const numValue = parseInt(value);
-                      const maxAllowed = Math.max(1, maxCores - 2);
-                      if (!isNaN(numValue)) {
-                        setCpuCount(
-                          Math.min(Math.max(1, numValue), maxAllowed),
-                        );
-                      }
-                    }
-                  }}
-                  placeholder="Enter CPU count"
-                />
-                <p className="text-xs text-muted-foreground">
-                  Max allowed: {Math.max(1, maxCores - 2)} (total cores - 2)
-                </p>
+            <div className="grid grid-cols-4 items-start gap-4">
+              <Label className="text-right pt-2">CPUs</Label>
+              <div className="col-span-3 space-y-2">
+                <div className="inline-flex rounded-md border p-0.5">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={cpuMode === "auto" ? "default" : "ghost"}
+                    className="h-7 px-3"
+                    onClick={() => setCpuMode("auto")}
+                  >
+                    Auto
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={cpuMode === "fixed" ? "default" : "ghost"}
+                    className="h-7 px-3"
+                    onClick={() => setCpuMode("fixed")}
+                  >
+                    Fixed
+                  </Button>
+                </div>
+                {cpuMode === "fixed" ? (
+                  <>
+                    <Input
+                      id="cpu-count"
+                      type="number"
+                      min="1"
+                      max={Math.max(1, maxCores - 2)}
+                      value={cpuCount}
+                      onChange={(e) => {
+                        const value = e.target.value;
+                        if (value === "") {
+                          setCpuCount("");
+                        } else {
+                          const numValue = parseInt(value);
+                          const maxAllowed = Math.max(1, maxCores - 2);
+                          if (!isNaN(numValue)) {
+                            setCpuCount(
+                              Math.min(Math.max(1, numValue), maxAllowed),
+                            );
+                          }
+                        }
+                      }}
+                      placeholder="Enter CPU count"
+                    />
+                    <p className="text-xs text-muted-foreground">
+                      Max allowed: {Math.max(1, maxCores - 2)} (total cores - 2)
+                    </p>
+                  </>
+                ) : (
+                  <p className="text-xs text-muted-foreground">
+                    10 cores per job while the queue is long; when only a few
+                    jobs are waiting, the free cores are split between them.
+                  </p>
+                )}
               </div>
             </div>
             {jobsToTriage.length > 0 && (

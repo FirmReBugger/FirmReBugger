@@ -54,7 +54,55 @@ void BUG_FP_FRB81() {
   report_detected_triggered("FP_FRB81");
 }
 
+bool swap_pendsv_taken = false;
+uint32_t late_swap_threads[8];
+
+void on_arch_swap_enter() {
+    swap_pendsv_taken = false;
+}
+
+void on_z_arm_pendsv() {
+    swap_pendsv_taken = true;
+}
+
+int late_swap_slot(uint32_t thread) {
+    for (int i = 0; i < 8; i++) {
+        if (late_swap_threads[i] == thread) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+void on_arch_swap_return() {
+    uint32_t current = frb_mem_read(0x20000790, 4);
+    int slot = late_swap_slot(current);
+    if (swap_pendsv_taken) {
+        if (slot >= 0) {
+            late_swap_threads[slot] = 0;
+        }
+        return;
+    }
+    if (slot < 0) {
+        slot = late_swap_slot(0);
+    }
+    if (slot >= 0) {
+        late_swap_threads[slot] = current;
+    }
+}
+
+void on_hci_tx_thread_poll_ret() {
+    report_reached("FP_FRB101");
+    if (reg_state[0] != 0 && late_swap_slot(frb_mem_read(0x20000790, 4)) >= 0) {
+        report_detected_triggered("FP_FRB101");
+    }
+}
+
 void register_reflection_points() {
+    frb_add_reflection_point(0x08001b00, on_arch_swap_enter);
+    frb_add_reflection_point(0x08001b34, on_z_arm_pendsv);
+    frb_add_reflection_point(0x08001b24, on_arch_swap_return);
+    frb_add_reflection_point(0x08002c44, on_hci_tx_thread_poll_ret);
     frb_add_reflection_point(0x080025b4, BUG_FW48);
     frb_add_reflection_point(0x0800129c, BUG_FRB80_snapshot);
     frb_add_reflection_point(0x08001346, BUG_FRB80_check);

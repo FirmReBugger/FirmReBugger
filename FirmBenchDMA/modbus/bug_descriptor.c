@@ -47,8 +47,16 @@ void BUG_DI03() {
     }
 }
 
+void on_usart_idle_rx_count() {
+    report_reached("FP_FRB95");
+    if (reg_state[2] > 0x100u) {
+        report_detected_triggered("FP_FRB95");
+    }
+}
+
 void register_reflection_points() {
     frb_add_reflection_point(0x080029de, BUG_DI01);
     frb_add_reflection_point(0x0800290a, BUG_DI02);
     frb_add_reflection_point(0x0800297e, BUG_DI03);
+    frb_add_reflection_point(0x0800260c, on_usart_idle_rx_count);
 }

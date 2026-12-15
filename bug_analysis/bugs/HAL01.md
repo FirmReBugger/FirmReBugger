@@ -26,8 +26,3 @@ node; one truncated FRAGN fragment is enough.
 
 Fuzzware reported this bug as crash #60 (`POC-min-size-check`). The
 oversized-fragment case at the same copy is HAL02.
-
-# Source
-
-CVE-2019-9183, reported by HALucinator. Fixed in Contiki-NG commit 0a54352
-(`len < 0` check in `store_fragment`).

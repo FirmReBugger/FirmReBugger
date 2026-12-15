@@ -1,6 +1,5 @@
 import re
 import signal
-import subprocess
 import threading
 import time
 import uuid
@@ -8,6 +7,7 @@ from collections import defaultdict
 from concurrent.futures import Future, ProcessPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
 
+import requests
 import structlog
 from docker.models.containers import Container
 from filelock import Timeout
@@ -46,6 +46,9 @@ from firmrebugger.engine.scheduler import Placement, plan
 from firmrebugger.storage.archive import (
     ArchiveError,
     archive_folder,
+    archives,
+    extract_folder,
+    in_progress,
     kept_unpacked,
     needs_archiving,
     run_dirs,
@@ -56,7 +59,41 @@ log = structlog.get_logger("engine")
 
 LIVE_STATUSES = {"created", "running", "restarting", "paused"}
 TRIAGE_RUN = re.compile(r"run-?(\d+)")
+TRIAGE_STEP = re.compile(
+    r"\[Progress (Reached|Crash)\] (?:Completed|ABORTED): (\d+)/(\d+) \|[^|]*\|[^|]*\| run-(\d+)"
+)
+
+
+def triage_progress(log_tail: str, total_runs: int) -> float | None:
+    if not total_runs:
+        return None
+    steps = TRIAGE_STEP.findall(log_tail)
+    if steps:
+        phase, done, count, run = steps[-1]
+        within = int(done) / int(count) if int(count) else 1.0
+        offset = 0.5 if phase == "Crash" else 0.0
+        fraction = (int(run) - 1 + offset + within / 2) / total_runs
+        return min(100.0, round(max(0.0, fraction) * 100, 2))
+    runs = TRIAGE_RUN.findall(log_tail)
+    if runs:
+        current = max(0, max(int(m) for m in runs) - 1)
+        return min(100.0, round(current / total_runs * 100, 2))
+    return None
+
+
 NORMAL_EXIT_CODES = {0, 124, None}
+TRANSIENT_DOCKER_ERRORS = (
+    requests.exceptions.Timeout,
+    requests.exceptions.ConnectionError,
+)
+
+
+def is_transient(error: Exception) -> bool:
+    if isinstance(error, TRANSIENT_DOCKER_ERRORS):
+        return True
+    return isinstance(error, docker.errors.APIError) and error.status_code == 409
+
+
 TRIAGE_BLOCKING = {
     "queued",
     "running",
@@ -88,12 +125,15 @@ class Engine:
         self.checks_at = 0.0
         self.host_failures: list = []
         self.archiving: dict[tuple, Future] = {}
+        self.extracting: dict[tuple, Future] = {}
+        self.extract_failed: set[tuple] = set()
         self.archive_pool = ProcessPoolExecutor(
             max_workers=self.settings.archive_workers
         )
         self.last_archive_scan = 0.0
         self.last_sample = 0.0
         self.orphan_cores: set[int] = set()
+        self.transient_failures: dict[str, int] = {}
 
     def request_shutdown(self, *_args) -> None:
         self.running = False
@@ -182,11 +222,16 @@ class Engine:
     ) -> bool:
         machine = lifecycle(run)
         if run.state in TERMINAL:
-            if container is not None and container.status not in LIVE_STATUSES:
+            if container is not None and (
+                container.status not in LIVE_STATUSES or container.status == "created"
+            ):
                 container.remove(force=True)
             return False
         if run.state == "queued":
             if container is None:
+                return False
+            if container.status == "created":
+                container.remove(force=True)
                 return False
             machine.provision()
             run.cores = self.containers.cores_of(container)
@@ -362,13 +407,12 @@ class Engine:
         for view in load_views(session):
             if view.job.mode != "Triaging" or view.status != "running":
                 continue
-            matches = TRIAGE_RUN.findall(
-                read_tail(view.folder / "fuzzing_logs" / "triage.log", 262144)
-            )
             total = len(run_dirs(view.folder))
-            if matches and total:
-                current = max(0, max(int(m) for m in matches) - 1)
-                view.job.progress = min(100, round(current / total * 100, 2))
+            progress = triage_progress(
+                read_tail(view.folder / "fuzzing_logs" / "triage.log", 262144), total
+            )
+            if progress is not None:
+                view.job.progress = progress
                 session.add(view.job)
 
     def schedule(self, session: Session) -> None:
@@ -382,19 +426,76 @@ class Engine:
                     used.update(run.cores)
         pool = core_pool()
         free = [core for core in pool if core not in used]
-        queue = [
-            (view.job, [r for r in view.latest if r.state == "queued"])
+        waiting = [
+            view
             for view in sorted(views, key=queue_order)
             if any(r.state == "queued" for r in view.latest)
             and view.folder_key not in self.archiving
+        ]
+        self.prefetch_extraction(session, waiting)
+        queue = [
+            (view.job, [r for r in view.latest if r.state == "queued"])
+            for view in waiting
+            if self.triage_ready(view)
         ]
         if not queue or not free:
             return
         by_id = {view.job.id: view for view in views}
         for placement in plan(
-            queue, free, cpu_percents(), len(pool), self.settings.triage_cores_per_run
+            queue,
+            free,
+            cpu_percents(),
+            len(pool),
+            self.settings.triage_min_cores,
+            self.settings.triage_max_cores,
         ):
             self.launch(session, by_id[placement.job.id], placement)
+
+    def triage_ready(self, view: JobView) -> bool:
+        if view.job.mode != "Triaging":
+            return True
+        if view.folder_key in self.extracting:
+            return False
+        if view.folder_key in self.extract_failed:
+            return True
+        return not archives(view.folder) and not in_progress(view.folder)
+
+    def prefetch_extraction(self, session: Session, waiting: list[JobView]) -> None:
+        for key, future in list(self.extracting.items()):
+            if not future.done():
+                continue
+            del self.extracting[key]
+            try:
+                extracted = future.result()
+            except Exception as error:
+                self.extract_failed.add(key)
+                self.event(session, "extract_failed", str(error), folder="/".join(key))
+                continue
+            if extracted:
+                self.event(
+                    session,
+                    "extracted",
+                    f"Unpacked {len(extracted)} run archive(s)",
+                    folder="/".join(key),
+                )
+        ahead = len(self.extracting)
+        for view in waiting:
+            if view.job.mode != "Triaging":
+                continue
+            key = view.folder_key
+            if key in self.extracting or key in self.extract_failed:
+                continue
+            if ahead >= self.settings.extract_ahead:
+                break
+            if not view.folder.is_dir() or in_progress(view.folder):
+                continue
+            ahead += 1
+            if not archives(view.folder):
+                continue
+            if len(self.extracting) >= self.settings.archive_workers:
+                break
+            self.extracting[key] = self.archive_pool.submit(extract_folder, view.folder)
+            log.info("extract_started", folder=str(view.folder))
 
     def host_ready(self, session: Session) -> bool:
         now = time.time()
@@ -459,6 +560,7 @@ class Engine:
         for key, group in groups.items():
             if (
                 key in self.archiving
+                or key in self.extracting
                 or len(self.archiving) >= self.settings.archive_workers
             ):
                 continue
@@ -484,6 +586,7 @@ class Engine:
         job = view.job
         now = time.time()
         triage = job.mode == "Triaging"
+        self.extract_failed.discard(view.folder_key)
         try:
             problems = job_problems(job)
             if problems:
@@ -492,7 +595,7 @@ class Engine:
                 prepare_triage_folder(job, view.folder)
             elif job.started_at is None:
                 prepare_fuzzing_folder(job, view.folder)
-        except (PrepareError, OSError, subprocess.CalledProcessError) as error:
+        except Exception as error:
             log.error("run_setup_failed", job_id=job.id, problem=str(error))
             try:
                 (view.folder / "fuzzing_logs").mkdir(parents=True, exist_ok=True)
@@ -535,20 +638,27 @@ class Engine:
                 )
                 container = start(job, run, cores, view.folder)
             except (docker.errors.DockerException, OSError) as error:
-                lifecycle(run).fail()
-                run.fail_reason = "setup_failed"
-                run.ended_at = time.time()
-                session.add(run)
-                self.event(
-                    session,
-                    "run_failed",
-                    str(error),
-                    job.id,
-                    run.id,
-                    fail_reason="setup_failed",
-                )
-                session.commit()
+                tries = self.transient_failures.get(run.id, 0) + 1
+                if (
+                    is_transient(error)
+                    and tries <= self.settings.docker_transient_retries
+                ):
+                    self.transient_failures[run.id] = tries
+                    run.state = "queued"
+                    run.cores = []
+                    session.add(run)
+                    self.event(
+                        session,
+                        "run_requeued",
+                        f"Transient Docker error ({error}); retry {tries}",
+                        job.id,
+                        run.id,
+                    )
+                    session.commit()
+                    continue
+                self.fail_launch(session, job, run, error)
                 continue
+            self.transient_failures.pop(run.id, None)
             lifecycle(run).launch()
             run.container_id = container.id
             run.container_name = container.name
@@ -562,7 +672,27 @@ class Engine:
                 run.id,
             )
             session.commit()
+        if view.latest and all(r.state in TERMINAL for r in view.latest):
+            job.ended_at = time.time()
+            session.add(job)
+            session.commit()
         export_job(view)
+
+    def fail_launch(self, session: Session, job: Job, run: Run, error) -> None:
+        self.transient_failures.pop(run.id, None)
+        lifecycle(run).fail()
+        run.fail_reason = "setup_failed"
+        run.ended_at = time.time()
+        session.add(run)
+        self.event(
+            session,
+            "run_failed",
+            str(error),
+            job.id,
+            run.id,
+            fail_reason="setup_failed",
+        )
+        session.commit()
 
     def sample_host(self, session: Session) -> None:
         self.last_sample = time.time()

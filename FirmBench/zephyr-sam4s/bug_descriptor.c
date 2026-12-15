@@ -63,6 +63,17 @@ static void on_CVE_2021_3321(void) {
   }
 }
 
+static void on_fragment_remove_headers_FW51(void) {
+  report_reached("FW51");
+  uint32_t frag = reg_state[9];
+  uint32_t data = frb_mem_read(frag + 0x08, 4);
+  uint32_t len = frb_mem_read(frag + 0x0c, 2);
+  uint32_t hdr = (frb_mem_read(data, 1) & 0xf8) == 0xc0 ? 4 : 5;
+  if (len < hdr) {
+    report_detected_triggered("FW51");
+  }
+}
+
 /* CVE-2021-3322: completion of a one-fragment datagram aliases cache->pkt
  * with the input pkt.  The following ownership transfer therefore clears
  * the same pkt->buffer it just assigned. */
@@ -95,6 +106,7 @@ void register_reflection_points(void) {
   frb_add_reflection_point(0x0040d398, on_CVE_2021_3319_src);
   frb_add_reflection_point(0x0040d13a, on_CVE_2021_3320);
   frb_add_reflection_point(0x00403a82, on_CVE_2021_3321);
+  frb_add_reflection_point(0x00403c52, on_fragment_remove_headers_FW51);
   frb_add_reflection_point(0x00403b56, on_CVE_2021_3322);
   frb_add_reflection_point(0x00406c9e, on_CVE_2021_3323);
 }

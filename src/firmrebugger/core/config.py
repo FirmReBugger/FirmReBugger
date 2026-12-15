@@ -4,6 +4,8 @@ from pathlib import Path
 from pydantic import AliasChoices, Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from firmrebugger.base_dir import resolve_base_dir
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="FRB_", extra="ignore")
@@ -18,12 +20,16 @@ class Settings(BaseSettings):
     grace_period: int = 30
     min_free_disk_percent: float = 5.0
     min_free_inodes_percent: float = 5.0
-    triage_cores_per_run: int = 1
+    triage_min_cores: int = 10
+    triage_max_cores: int | None = None
     auto_archive: bool = True
     archive_workers: int = 2
+    extract_ahead: int = 4
     preflight_interval: float = 10.0
     tick_interval: float = 2.0
     stop_timeout: float = 15.0
+    docker_timeout: int = 600
+    docker_transient_retries: int = 5
     host_sample_interval: float = 30.0
     host_sample_retention_days: float = 7.0
     ulimit_nofile_soft: int = 524288
@@ -49,4 +55,4 @@ class Settings(BaseSettings):
 
 @cache
 def get_settings() -> Settings:
-    return Settings()
+    return Settings(base_dir=resolve_base_dir())

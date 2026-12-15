@@ -1,21 +1,14 @@
 import { z } from "zod";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { useApiUrl } from "@/context/api-url-context";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Check, ChevronDown, ChevronRight, X } from "lucide-react";
+import { Check, ChevronDown, ChevronRight } from "lucide-react";
 import { showSubmittedData } from "@/lib/show-submitted-data";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
 import { Badge } from "@/components/ui/badge";
-import {
-  Form,
-  FormField,
-  FormItem,
-  FormLabel,
-  FormMessage,
-  FormDescription,
-} from "@/components/ui/form";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Form, FormField, FormItem, FormMessage } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import {
   Sheet,
@@ -47,14 +40,24 @@ type TableMutateDrawerProps = {
 };
 
 const formSchema = z.object({
-  fuzzer: z.array(z.string()).min(1, "At least one fuzzer is required."),
+  fuzzer: z.array(z.string()).min(1, "Pick at least one fuzzer."),
   selectedReports: z
     .record(z.string(), z.record(z.string(), z.string()))
-    .refine((reports) => {
-      return Object.keys(reports).length > 0;
-    }, "At least one binary is required."),
+    .refine(
+      (reports) => Object.keys(reports).length > 0,
+      "Pick at least one output folder.",
+    ),
 });
 export type TableForm = z.infer<typeof formSchema>;
+
+const chipClass = (on: boolean, disabled = false) =>
+  `inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-sm transition-colors ${
+    disabled
+      ? "cursor-not-allowed border-dashed text-muted-foreground opacity-50"
+      : on
+        ? "border-primary bg-primary text-primary-foreground"
+        : "border-border bg-background hover:bg-muted"
+  }`;
 
 export function TableMutateDrawer({
   open,
@@ -65,381 +68,314 @@ export function TableMutateDrawer({
   onSelectionsChange,
   ignoreMultiRaven = false,
 }: TableMutateDrawerProps) {
-  const [fuzzers, setFuzzers] = useState<string[]>([]);
-  const [loadingFuzzers, setLoadingFuzzers] = useState(false);
+  const API_URL = useApiUrl();
+  const [fuzzerOrder, setFuzzerOrder] = useState<string[]>([]);
   const [reportDetails, setReportDetails] = useState<ReportDetail[]>([]);
-  const [benchmarkBinaries, setBenchmarkBinaries] = useState<string[]>([]);
   const [reportDurations, setReportDurations] = useState<
     Record<string, number | null>
   >({});
   const [loadingReports, setLoadingReports] = useState(false);
+  const [selectedFolders, setSelectedFolders] = useState<string[]>([]);
+  const [excludedFuzzers, setExcludedFuzzers] = useState<Set<string>>(
+    new Set(),
+  );
+  const [showAdvanced, setShowAdvanced] = useState(false);
   const [binarySearch, setBinarySearch] = useState("");
   const [expandedBinaries, setExpandedBinaries] = useState<Set<string>>(
     new Set(),
   );
-  const [pendingBinarySelections, setPendingBinarySelections] = useState<
-    Set<string>
-  >(new Set());
-  const API_URL = useApiUrl();
-
-  const reportsByBinaryAndFuzzer: Record<string, Record<string, string[]>> = {};
-  const reportDetailsByPath: Record<string, ReportDetail> = {};
-
-  reportDetails.forEach((detail) => {
-    reportDetailsByPath[detail.reportPath] = detail;
-
-    if (!reportsByBinaryAndFuzzer[detail.binary]) {
-      reportsByBinaryAndFuzzer[detail.binary] = {};
-    }
-    if (!reportsByBinaryAndFuzzer[detail.binary][detail.fuzzer]) {
-      reportsByBinaryAndFuzzer[detail.binary][detail.fuzzer] = [];
-    }
-    reportsByBinaryAndFuzzer[detail.binary][detail.fuzzer].push(
-      detail.reportPath,
-    );
-  });
-
-  const reportBinaries = Object.keys(reportsByBinaryAndFuzzer).sort(
-    (a, b) => a.localeCompare(b),
-  );
-  const allBinaries = Array.from(
-    new Set([...benchmarkBinaries, ...reportBinaries]),
-  ).sort((a, b) => a.localeCompare(b));
-  const binariesWithoutReports = allBinaries.filter(
-    (binary) => !reportsByBinaryAndFuzzer[binary],
-  );
-  const reportFolders = Array.from(
-    reportDetails.reduce((folders, detail) => {
-      const outputFolder = detail.run_name || "Unknown output folder";
-      const binaries = folders.get(outputFolder) || new Set<string>();
-      binaries.add(detail.binary);
-      folders.set(outputFolder, binaries);
-      return folders;
-    }, new Map<string, Set<string>>()),
-  )
-    .map(([outputFolder, binaries]) => ({
-      outputFolder,
-      binaries: Array.from(binaries).sort((a, b) => a.localeCompare(b)),
-    }))
-    .sort((a, b) => a.outputFolder.localeCompare(b.outputFolder));
-
-  useEffect(() => {
-    const fetchFuzzers = async () => {
-      setLoadingFuzzers(true);
-      try {
-        const response = await fetch(`${API_URL}/api/fuzzers/list`);
-        const data = await response.json();
-
-        if (data.items) {
-          const fuzzerNames = data.items
-            .filter((item: any) => item.type === "directory")
-            .map((item: any) => item.name);
-          setFuzzers(fuzzerNames);
-        }
-      } catch (error) {
-        console.error("Failed to fetch fuzzers:", error);
-      } finally {
-        setLoadingFuzzers(false);
-      }
-    };
-
-    fetchFuzzers();
-  }, []);
+  const [submitting, setSubmitting] = useState(false);
+  const hydratedRef = useRef(false);
 
   const form = useForm<TableForm>({
     resolver: zodResolver(formSchema),
-    defaultValues: {
-      fuzzer: [],
-      selectedReports: {},
-    },
+    defaultValues: { fuzzer: [], selectedReports: {} },
   });
 
+  const detailsByPath = useMemo(() => {
+    const map: Record<string, ReportDetail> = {};
+    reportDetails.forEach((d) => {
+      map[d.reportPath] = d;
+    });
+    return map;
+  }, [reportDetails]);
+
+  const reportsByBinaryAndFuzzer = useMemo(() => {
+    const map: Record<string, Record<string, string[]>> = {};
+    reportDetails.forEach((d) => {
+      map[d.binary] ??= {};
+      map[d.binary][d.fuzzer] ??= [];
+      map[d.binary][d.fuzzer].push(d.reportPath);
+    });
+    return map;
+  }, [reportDetails]);
+
+  const folders = useMemo(() => {
+    const byFolder = new Map<
+      string,
+      { binaries: Set<string>; fuzzers: Set<string>; newest: number }
+    >();
+    reportDetails.forEach((d) => {
+      const name = d.run_name || "Unknown output folder";
+      const entry = byFolder.get(name) ?? {
+        binaries: new Set<string>(),
+        fuzzers: new Set<string>(),
+        newest: 0,
+      };
+      entry.binaries.add(d.binary);
+      entry.fuzzers.add(d.fuzzer);
+      entry.newest = Math.max(entry.newest, d.mtime || 0);
+      byFolder.set(name, entry);
+    });
+    return Array.from(byFolder, ([name, v]) => ({
+      name,
+      binaries: v.binaries.size,
+      fuzzers: v.fuzzers.size,
+      newest: v.newest,
+    })).sort((a, b) => a.name.localeCompare(b.name));
+  }, [reportDetails]);
+
+  const availableFuzzers = useMemo(() => {
+    const present = new Set(
+      reportDetails
+        .filter((d) => selectedFolders.includes(d.run_name))
+        .map((d) => d.fuzzer),
+    );
+    const ordered = fuzzerOrder.filter((f) => present.has(f));
+    const extra = Array.from(present)
+      .filter((f) => !fuzzerOrder.includes(f))
+      .sort((a, b) => a.localeCompare(b));
+    return [...ordered, ...extra];
+  }, [reportDetails, selectedFolders, fuzzerOrder]);
+
+  const unavailableFuzzers = useMemo(() => {
+    const all = Array.from(
+      new Set([...fuzzerOrder, ...reportDetails.map((d) => d.fuzzer)]),
+    );
+    return all.filter((f) => !availableFuzzers.includes(f));
+  }, [fuzzerOrder, reportDetails, availableFuzzers]);
+
+  const newestReport = (
+    binary: string,
+    fuzzer: string,
+    inFolders: string[],
+  ): string | undefined => {
+    const paths = (reportsByBinaryAndFuzzer[binary]?.[fuzzer] || []).filter(
+      (p) => inFolders.includes(detailsByPath[p]?.run_name),
+    );
+    if (paths.length === 0) return undefined;
+    return paths.reduce((a, b) =>
+      (detailsByPath[b]?.mtime || 0) > (detailsByPath[a]?.mtime || 0) ? b : a,
+    );
+  };
+
+  const applySelection = (nextFolders: string[], nextExcluded: Set<string>) => {
+    const present = new Set(
+      reportDetails
+        .filter((d) => nextFolders.includes(d.run_name))
+        .map((d) => d.fuzzer),
+    );
+    const fuzzers = [
+      ...fuzzerOrder.filter((f) => present.has(f)),
+      ...Array.from(present)
+        .filter((f) => !fuzzerOrder.includes(f))
+        .sort((a, b) => a.localeCompare(b)),
+    ].filter((f) => !nextExcluded.has(f));
+    const binaries = Array.from(
+      new Set(
+        reportDetails
+          .filter((d) => nextFolders.includes(d.run_name))
+          .map((d) => d.binary),
+      ),
+    ).sort((a, b) => a.localeCompare(b));
+    const reports: Record<string, Record<string, string>> = {};
+    binaries.forEach((binary) => {
+      reports[binary] = {};
+      fuzzers.forEach((fuzzer) => {
+        const path = newestReport(binary, fuzzer, nextFolders);
+        if (path) reports[binary][fuzzer] = path;
+      });
+    });
+    form.clearErrors();
+    form.setValue("fuzzer", fuzzers);
+    form.setValue("selectedReports", reports);
+  };
+
   useEffect(() => {
-    if (open && initialValues) {
+    if (!open) return;
+    hydratedRef.current = false;
+    const load = async () => {
+      setLoadingReports(true);
       try {
-        form.reset({
-          fuzzer: initialValues.fuzzer || [],
-          selectedReports: initialValues.selectedReports || {},
-        });
-      } catch (e) {
-        // ignore
-      }
-      try {
-        const initialFuzzers = (initialValues.fuzzer || []).filter(
-          (v): v is string => !!v,
+        const [fuzzersRes, reportsRes] = await Promise.all([
+          fetch(`${API_URL}/api/fuzzers/list`),
+          fetch(`${API_URL}/api/get_reports`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ benchmark, fuzzers: [] }),
+          }),
+        ]);
+        const fuzzersData = await fuzzersRes.json();
+        const reportsData = await reportsRes.json();
+        setFuzzerOrder(
+          (fuzzersData.items || [])
+            .filter((item: { type: string; name: string }) => item.type === "directory")
+            .map((item: { name: string }) => item.name),
         );
-        fetchReportsFor(initialFuzzers);
-      } catch (e) {
-        // ignore
+        setReportDetails(reportsData.report_details || []);
+        setReportDurations(reportsData.report_durations || {});
+      } catch (error) {
+        console.error("Failed to load reports:", error);
+        setReportDetails([]);
+        setReportDurations({});
+      } finally {
+        setLoadingReports(false);
       }
+    };
+    load();
+  }, [open, benchmark, API_URL]);
+
+  useEffect(() => {
+    if (!open || loadingReports || hydratedRef.current) return;
+    if (reportDetails.length === 0) return;
+    hydratedRef.current = true;
+    const initialReports = initialValues?.selectedReports || {};
+    const initialFuzzers = (initialValues?.fuzzer || []).filter(
+      (v): v is string => !!v,
+    );
+    const initialFolders = Array.from(
+      new Set(
+        Object.values(initialReports)
+          .flatMap((byFuzzer) => Object.values(byFuzzer || {}))
+          .map((p) => detailsByPath[p as string]?.run_name)
+          .filter((n): n is string => !!n),
+      ),
+    );
+    if (initialFolders.length === 0) {
+      setSelectedFolders([]);
+      setExcludedFuzzers(new Set());
+      form.reset({ fuzzer: [], selectedReports: {} });
+      return;
     }
-  }, [open, initialValues]);
+    const present = new Set(
+      reportDetails
+        .filter((d) => initialFolders.includes(d.run_name))
+        .map((d) => d.fuzzer),
+    );
+    const excluded = new Set(
+      Array.from(present).filter((f) => !initialFuzzers.includes(f)),
+    );
+    setSelectedFolders(initialFolders);
+    setExcludedFuzzers(excluded);
+    form.reset({
+      fuzzer: initialFuzzers,
+      selectedReports: initialReports as Record<string, Record<string, string>>,
+    });
+  }, [open, loadingReports, reportDetails]);
 
   useEffect(() => {
     if (!onSelectionsChange) return;
     const subscription = form.watch((value) => {
       try {
         onSelectionsChange(value as TableForm);
-      } catch (e) {
-        // ignore
+      } catch {
+        return;
       }
     });
     return () => subscription.unsubscribe();
   }, [form, onSelectionsChange]);
 
-  const selectedFuzzers = form.watch("fuzzer");
+  const toggleFolder = (name: string) => {
+    const next = selectedFolders.includes(name)
+      ? selectedFolders.filter((f) => f !== name)
+      : [...selectedFolders, name];
+    setSelectedFolders(next);
+    applySelection(next, excludedFuzzers);
+  };
+
+  const toggleFuzzer = (fuzzer: string) => {
+    const next = new Set(excludedFuzzers);
+    if (next.has(fuzzer)) next.delete(fuzzer);
+    else next.add(fuzzer);
+    setExcludedFuzzers(next);
+    applySelection(selectedFolders, next);
+  };
+
+  const setAllFuzzers = (on: boolean) => {
+    const next = on ? new Set<string>() : new Set(availableFuzzers);
+    setExcludedFuzzers(next);
+    applySelection(selectedFolders, next);
+  };
 
   const onSubmit = async (data: TableForm) => {
-    console.log("TableMutateDrawer onSubmit called with data:", data);
-    const selectedFuzzers = Array.isArray(data.fuzzer)
-      ? data.fuzzer
-      : [data.fuzzer];
-
-    const selectedReportPaths: string[] = [];
-    Object.values(data.selectedReports).forEach((fuzzerReports) => {
-      Object.values(fuzzerReports).forEach((reportPath) => {
-        selectedReportPaths.push(reportPath);
-      });
-    });
-
+    const fuzzers = Array.isArray(data.fuzzer) ? data.fuzzer : [data.fuzzer];
+    const reportPaths = Object.values(data.selectedReports).flatMap((r) =>
+      Object.values(r),
+    );
+    setSubmitting(true);
     try {
-      console.log("TableMutateDrawer submitting to API with", {
-        benchmark,
-        selectedFuzzers,
-        selectedReportPaths,
-        selectedBinaries: Object.keys(data.selectedReports),
-      });
       const response = await fetch(`${API_URL}/api/table/generate`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           benchmark,
-          fuzzers: selectedFuzzers,
-          report_paths: selectedReportPaths,
+          fuzzers,
+          report_paths: reportPaths,
           selected_binaries: Object.keys(data.selectedReports),
           ignore_multi_raven: ignoreMultiRaven,
         }),
       });
-
       if (!response.ok) {
         const errorData = await response.json();
         throw new Error(errorData.error || "Failed to generate table");
       }
-
       const result = await response.json();
-      console.log("Table generated successfully:", result);
-
-      if (onSelectionsChange) {
-        try {
-          onSelectionsChange(data);
-        } catch (e) {}
-      }
-
-      if (onSuccess) {
-        console.log("Calling onSuccess with result and query:", result, data);
-        onSuccess(result, data);
-      }
-
+      onSelectionsChange?.(data);
+      onSuccess?.(result, data);
       onOpenChange(false);
-
       showSubmittedData(
-        { ...data, benchmark, count: selectedReportPaths.length },
-        `Generated table for ${Object.keys(data.selectedReports).length} binaries × ${selectedFuzzers.length} fuzzers - Benchmark: ${benchmark}`,
+        { ...data, benchmark, count: reportPaths.length },
+        `Generated table for ${Object.keys(data.selectedReports).length} binaries × ${fuzzers.length} fuzzers - Benchmark: ${benchmark}`,
       );
     } catch (error) {
-      console.error("Error generating table:", error);
       form.setError("selectedReports", {
         type: "manual",
         message:
           error instanceof Error ? error.message : "Failed to generate table",
       });
-    }
-  };
-
-  const fetchReportsFor = async (selectedFuzzers: string[]) => {
-    if (!selectedFuzzers || selectedFuzzers.length === 0) {
-      setReportDetails([]);
-      setBenchmarkBinaries([]);
-      setReportDurations({});
-      return;
-    }
-
-    setLoadingReports(true);
-    try {
-      const reportsResponse = await fetch(`${API_URL}/api/get_reports`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          benchmark: benchmark,
-          // Fetch every discovered report. The backend's filtered response
-          // omits binaries when one selected fuzzer has no report, while the
-          // drawer needs to show that missing-fuzzer state itself.
-          fuzzers: [],
-        }),
-      });
-
-      const reportsData = await reportsResponse.json();
-
-      const details: ReportDetail[] = reportsData.report_details || [];
-      const durations = reportsData.report_durations || {};
-
-      setReportDetails(details);
-      setBenchmarkBinaries(reportsData.binaries || []);
-      setReportDurations(durations);
-    } catch (error) {
-      console.error("Failed to fetch reports:", error);
-      setReportDetails([]);
-      setBenchmarkBinaries([]);
-      setReportDurations({});
     } finally {
-      setLoadingReports(false);
+      setSubmitting(false);
     }
   };
 
-  useEffect(() => {
-    const subscription = form.watch((value, { name }) => {
-      if (name === "fuzzer") {
-        const selectedFuzzers = (value.fuzzer || []).filter(
-          (v): v is string => !!v,
-        );
-        fetchReportsFor(selectedFuzzers);
-      }
-    });
-
-    return () => subscription.unsubscribe();
-  }, [benchmark, form]);
-
-  useEffect(() => {
-    const subscription = form.watch((values, { name }) => {
-      if (name === "fuzzer") {
-        const selectedFuzzers = values.fuzzer || [];
-        const currentReports = form.getValues("selectedReports") || {};
-
-        const updatedReports = Object.fromEntries(
-          Object.entries(currentReports).map(([binary, fuzzerReports]) => [
-            binary,
-            Object.fromEntries(
-              Object.entries(fuzzerReports).filter(([fuzzer]) =>
-                selectedFuzzers.includes(fuzzer),
-              ),
-            ),
-          ]),
-        );
-
-        form.setValue("selectedReports", updatedReports);
-      }
-    });
-
-    return () => subscription.unsubscribe();
-  }, [form]);
-
-  const toggleBinaryExpansion = (binary: string) => {
-    setExpandedBinaries((prev) => {
-      const newSet = new Set(prev);
-      if (newSet.has(binary)) {
-        newSet.delete(binary);
-      } else {
-        newSet.add(binary);
-      }
-      return newSet;
-    });
+  const formatDuration = (seconds: number | null | undefined) => {
+    if (seconds === null || seconds === undefined || Number.isNaN(Number(seconds)))
+      return null;
+    const total = Math.max(0, Number(seconds));
+    const h = Math.floor(total / 3600);
+    const m = Math.floor((total % 3600) / 60);
+    if (h > 0) return `${h}h ${m}m`;
+    if (m > 0) return `${m}m`;
+    return `${Math.floor(total % 60)}s`;
   };
 
-  const getReportLabel = (reportPath: string) => {
-    const outputName = reportDetailsByPath[reportPath]?.run_name || reportPath;
+  const selectedReports = form.watch("selectedReports") || {};
+  const selectedFuzzers = form.watch("fuzzer") || [];
+  const selectedBinaries = Object.keys(selectedReports).sort((a, b) =>
+    a.localeCompare(b),
+  );
+  const reportCount = Object.values(selectedReports).reduce(
+    (n, r) => n + Object.keys(r || {}).length,
+    0,
+  );
+  const missingCells =
+    selectedBinaries.length * selectedFuzzers.length - reportCount;
 
-    const durationSeconds = reportDurations[reportPath];
-    if (
-      durationSeconds === null ||
-      durationSeconds === undefined ||
-      Number.isNaN(Number(durationSeconds))
-    ) {
-      return outputName;
-    }
-
-    const totalSeconds = Math.max(0, Number(durationSeconds));
-    const hours = Math.floor(totalSeconds / 3600);
-    const minutes = Math.floor((totalSeconds % 3600) / 60);
-    const seconds = Math.floor(totalSeconds % 60);
-
-    let durationLabel = "";
-    if (hours > 0) {
-      durationLabel = `${hours}h ${minutes}m`;
-    } else if (minutes > 0) {
-      durationLabel = `${minutes}m`;
-    } else {
-      durationLabel = `${seconds}s`;
-    }
-
-    return `${outputName} (${durationLabel})`;
-  };
-
-  const getReportTimestamp = (reportPath: string): number => {
-    return (reportDetailsByPath[reportPath]?.mtime || 0) * 1000;
-  };
-
-  const getOutputFolderName = (reportPath: string): string => {
-    return reportDetailsByPath[reportPath]?.run_name || reportPath;
-  };
-
-  const folderBinaryKey = (outputFolder: string, binary: string) =>
-    `${outputFolder}\u0000${binary}`;
-
-  const togglePendingBinary = (outputFolder: string, binary: string) => {
-    const key = folderBinaryKey(outputFolder, binary);
-    setPendingBinarySelections((current) => {
-      const updated = new Set(current);
-      if (updated.has(key)) {
-        updated.delete(key);
-      } else {
-        updated.add(key);
-      }
-      return updated;
-    });
-  };
-
-  const selectFolderReports = (
-    binaries: string[],
-    outputFolder: string,
-  ) => {
-    const currentValue = form.getValues("selectedReports") || {};
-    const newValue = { ...currentValue };
-
-    const selectedFuzzerList = selectedFuzzers || [];
-    if (selectedFuzzerList.length === 0 || binaries.length === 0) {
-      return;
-    }
-
-    binaries.forEach((binary) => {
-      // Applying a folder replaces this binary's previous choices. Fuzzers
-      // without a report intentionally remain absent and render as N/A.
-      newValue[binary] = {};
-
-      selectedFuzzerList.forEach((fuzzer) => {
-        const matchingReports = (
-          reportsByBinaryAndFuzzer[binary]?.[fuzzer] || []
-        ).filter((path) => getOutputFolderName(path) === outputFolder);
-
-        if (matchingReports.length > 0) {
-          newValue[binary][fuzzer] = matchingReports.reduce(
-            (latest, current) =>
-              getReportTimestamp(current) > getReportTimestamp(latest)
-                ? current
-                : latest,
-          );
-        }
-      });
-    });
-
-    form.clearErrors("selectedReports");
-    form.setValue("selectedReports", newValue);
-    setPendingBinarySelections((current) => {
-      const updated = new Set(current);
-      binaries.forEach((binary) =>
-        updated.delete(folderBinaryKey(outputFolder, binary)),
-      );
-      return updated;
-    });
+  const setReport = (binary: string, fuzzer: string, path: string | null) => {
+    const next = { ...selectedReports, [binary]: { ...(selectedReports[binary] || {}) } };
+    if (path) next[binary][fuzzer] = path;
+    else delete next[binary][fuzzer];
+    form.setValue("selectedReports", next);
   };
 
   return (
@@ -447,7 +383,9 @@ export function TableMutateDrawer({
       open={open}
       onOpenChange={(v) => {
         if (!v) {
-          setPendingBinarySelections(new Set());
+          setShowAdvanced(false);
+          setExpandedBinaries(new Set());
+          setBinarySearch("");
         }
         onOpenChange(v);
       }}
@@ -456,480 +394,296 @@ export function TableMutateDrawer({
         <SheetHeader className="text-start">
           <SheetTitle>Generate Table</SheetTitle>
           <SheetDescription>
-            Generate a table for {benchmark}. Click Submit when you are done.
+            Pick the output folders and fuzzers for {benchmark}, then Submit.
+            Every binary in those folders is included, using its newest report.
           </SheetDescription>
         </SheetHeader>
 
         <Form {...form}>
           <form
             id="table-form"
-            onSubmit={form.handleSubmit(onSubmit, (errors) => {
-              console.warn("TableMutateDrawer validation errors:", errors);
-            })}
+            onSubmit={form.handleSubmit(onSubmit)}
             className="flex-1 space-y-6 overflow-y-auto px-4"
           >
+            <section className="space-y-2">
+              <div className="text-sm font-medium">Output folders</div>
+              {loadingReports ? (
+                <p className="text-sm text-muted-foreground">Loading reports…</p>
+              ) : folders.length === 0 ? (
+                <p className="text-sm text-muted-foreground">
+                  No reports found for {benchmark}.
+                </p>
+              ) : (
+                <div className="max-h-60 overflow-y-auto rounded-md border p-2">
+                  <div className="space-y-1">
+                    {folders.map((f) => {
+                      const on = selectedFolders.includes(f.name);
+                      return (
+                        <label
+                          key={f.name}
+                          className={`flex cursor-pointer items-center gap-2 rounded-md border p-2 transition-colors ${
+                            on
+                              ? "border-primary bg-primary/10"
+                              : "border-transparent hover:bg-muted"
+                          }`}
+                        >
+                          <Checkbox
+                            checked={on}
+                            onCheckedChange={() => toggleFolder(f.name)}
+                          />
+                          <span className="flex-1 truncate font-mono text-sm">
+                            {f.name}
+                          </span>
+                          <Badge variant="outline" className="shrink-0 text-xs">
+                            {f.binaries} binaries
+                          </Badge>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </section>
+
             <FormField
               control={form.control}
               name="fuzzer"
-              render={({ field }) => (
-                <FormItem>
+              render={() => (
+                <FormItem className="space-y-2">
                   <div className="flex items-center justify-between">
-                    <FormLabel className="flex items-center gap-2">
-                      Fuzzers
-                      <Badge variant="secondary" className="text-xs">
-                        {field.value?.length || 0} selected
-                      </Badge>
-                    </FormLabel>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      className="text-xs h-7 px-2 ml-2"
-                      onClick={() => field.onChange([])}
-                      disabled={!field.value?.length}
-                    >
-                      Clear All
-                    </Button>
-                  </div>
-                  <FormDescription className="text-xs">
-                    Select one or more fuzzers (click to select multiple)
-                  </FormDescription>
-                  <div className="border rounded-md p-3 max-h-60 overflow-y-auto">
-                    {loadingFuzzers ? (
-                      <p className="text-sm text-muted-foreground">
-                        Loading fuzzers...
-                      </p>
-                    ) : fuzzers.length > 0 ? (
-                      <div className="space-y-2">
-                        {fuzzers.map((fuzzer) => {
-                          const isSelected = field.value?.includes(fuzzer);
-                          return (
-                            <div
-                              key={fuzzer}
-                              className={`flex items-center space-x-2 p-2 rounded-md transition-colors ${
-                                isSelected
-                                  ? "bg-primary/10 border border-primary"
-                                  : "border border-transparent"
-                              }`}
-                            >
-                              <Checkbox
-                                checked={isSelected}
-                                onCheckedChange={(checked) => {
-                                  const currentValue = field.value || [];
-                                  const newValue = checked
-                                    ? [...currentValue, fuzzer]
-                                    : currentValue.filter((v) => v !== fuzzer);
-                                  field.onChange(newValue);
-                                }}
-                              />
-                              <label
-                                className="flex-1 cursor-pointer text-sm font-medium"
-                                onClick={() => {
-                                  const currentValue = field.value || [];
-                                  const newValue = isSelected
-                                    ? currentValue.filter((v) => v !== fuzzer)
-                                    : [...currentValue, fuzzer];
-                                  field.onChange(newValue);
-                                }}
-                              >
-                                {fuzzer}
-                              </label>
-                              {isSelected && (
-                                <Check className="h-4 w-4 text-primary" />
-                              )}
-                            </div>
-                          );
-                        })}
+                    <div className="text-sm font-medium">Fuzzers</div>
+                    {availableFuzzers.length > 0 && (
+                      <div className="flex gap-1">
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          className="h-7 px-2 text-xs"
+                          onClick={() => setAllFuzzers(true)}
+                        >
+                          All
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          className="h-7 px-2 text-xs"
+                          onClick={() => setAllFuzzers(false)}
+                        >
+                          None
+                        </Button>
                       </div>
-                    ) : (
-                      <p className="text-sm text-muted-foreground">
-                        No fuzzers found
+                    )}
+                  </div>
+                  <div className="max-h-60 overflow-y-auto rounded-md border p-2">
+                    {selectedFolders.length === 0 && (
+                      <p className="px-1 pb-2 text-xs text-muted-foreground">
+                        Pick an output folder to see which fuzzers have reports.
                       </p>
                     )}
+                    <div className="space-y-1">
+                      {availableFuzzers.map((fuzzer) => {
+                        const on = !excludedFuzzers.has(fuzzer);
+                        return (
+                          <label
+                            key={fuzzer}
+                            className={`flex cursor-pointer items-center gap-2 rounded-md border p-2 transition-colors ${
+                              on
+                                ? "border-primary bg-primary/10"
+                                : "border-transparent hover:bg-muted"
+                            }`}
+                          >
+                            <Checkbox
+                              checked={on}
+                              onCheckedChange={() => toggleFuzzer(fuzzer)}
+                            />
+                            <span className="flex-1 text-sm font-medium">
+                              {fuzzer}
+                            </span>
+                            {on && <Check className="h-4 w-4 text-primary" />}
+                          </label>
+                        );
+                      })}
+                      {unavailableFuzzers.map((fuzzer) => (
+                        <div
+                          key={fuzzer}
+                          className="flex cursor-not-allowed items-center gap-2 rounded-md border border-transparent p-2 opacity-50"
+                          title="No reports in the selected output folders"
+                        >
+                          <Checkbox checked={false} disabled />
+                          <span className="flex-1 text-sm text-muted-foreground">
+                            {fuzzer}
+                          </span>
+                          <span className="text-xs text-muted-foreground">
+                            no reports
+                          </span>
+                        </div>
+                      ))}
+                    </div>
                   </div>
                   <FormMessage />
                 </FormItem>
               )}
             />
 
+
             <FormField
               control={form.control}
               name="selectedReports"
-              render={({ field }) => {
-                const filteredReportFolders = reportFolders
-                  .map((folder) => ({
-                    ...folder,
-                    binaries: folder.binaries.filter((binary) =>
-                      binary
-                        .toLowerCase()
-                        .includes(binarySearch.toLowerCase()),
-                    ),
-                  }))
-                  .filter((folder) => folder.binaries.length > 0);
-
-                const filteredBinaries = filteredReportFolders.flatMap(
-                  (folder) => folder.binaries,
-                );
-                const filteredBinariesWithoutReports =
-                  binariesWithoutReports.filter((binary) =>
-                    binary.toLowerCase().includes(binarySearch.toLowerCase()),
-                  );
-                const hasFilteredBinaries =
-                  filteredBinaries.length > 0 ||
-                  filteredBinariesWithoutReports.length > 0;
-
-                return (
-                  <FormItem>
-                    <div className="flex items-center justify-between">
-                      <FormLabel className="flex items-center gap-2">
-                        Binaries & Reports
-                        <Badge variant="secondary" className="text-xs">
-                          {Object.keys(field.value || {}).length} binaries
-                        </Badge>
-                      </FormLabel>
-                      <Button
+              render={() => (
+                <FormItem className="space-y-2">
+                  <FormMessage />
+                  {selectedBinaries.length > 0 && (
+                    <div className="rounded-md border">
+                      <button
                         type="button"
-                        size="sm"
-                        variant="outline"
-                        className="text-xs h-7 px-2 ml-2"
-                        onClick={() => form.setValue("selectedReports", {})}
-                        disabled={Object.keys(field.value || {}).length === 0}
+                        className="flex w-full items-center gap-2 p-2 text-left text-sm"
+                        onClick={() => setShowAdvanced((v) => !v)}
                       >
-                        Clear All
-                      </Button>
-                    </div>
-                    <FormDescription className="text-xs">
-                      Reports are organized by output folder, then binary.
-                      Toggle specific binaries and click "Select", or click
-                      "Select All" when none are toggled. Expand a binary to
-                      adjust individual reports.
-                      Binaries without reports can still be included as N/A.
-                    </FormDescription>
-                    {allBinaries.length > 0 && (
-                      <Input
-                        type="text"
-                        placeholder="Search binaries..."
-                        value={binarySearch}
-                        onChange={(e) => setBinarySearch(e.target.value)}
-                        className="mb-2"
-                      />
-                    )}
-                    <div className="border rounded-md p-3 max-h-96 overflow-y-auto">
-                      {loadingReports ? (
-                        <p className="text-sm text-muted-foreground">
-                          Loading reports...
-                        </p>
-                      ) : hasFilteredBinaries ? (
-                        <div className="space-y-3">
-                          {filteredReportFolders.map(
-                            ({ outputFolder, binaries }) => {
-                              const toggledBinaries = binaries.filter((binary) =>
-                                pendingBinarySelections.has(
-                                  folderBinaryKey(outputFolder, binary),
-                                ),
-                              );
-                              const binariesToSelect =
-                                toggledBinaries.length > 0
-                                  ? toggledBinaries
-                                  : binaries;
-
-                              return (
-                              <div
-                                key={outputFolder}
-                                className="rounded-md border bg-muted/20 p-2"
-                              >
-                                <div className="mb-2 flex items-center justify-between gap-2">
-                                  <div className="flex min-w-0 items-center gap-2 text-xs font-semibold text-muted-foreground">
-                                    <span>Output folder</span>
-                                    <code className="truncate rounded bg-background px-1.5 py-0.5 font-mono text-foreground">
-                                      {outputFolder}
-                                    </code>
-                                  </div>
-                                  <Button
-                                    type="button"
-                                    size="sm"
-                                    variant="outline"
-                                    className="h-7 shrink-0 px-2 text-xs"
-                                    onClick={() =>
-                                      selectFolderReports(
-                                        binariesToSelect,
-                                        outputFolder,
-                                      )
-                                    }
-                                  >
-                                    {toggledBinaries.length > 0
-                                      ? "Select"
-                                      : "Select All"}
-                                  </Button>
-                                </div>
-                                <div className="space-y-1">
-                                  {binaries.map((binary) => {
-                            const isExpanded = expandedBinaries.has(binary);
-                            const isToggled = pendingBinarySelections.has(
-                              folderBinaryKey(outputFolder, binary),
-                            );
-                            const binaryReports = field.value?.[binary] || {};
-                            const selectedCount =
-                              Object.keys(binaryReports).length;
-                            const isComplete =
-                              selectedFuzzers?.length > 0 &&
-                              selectedCount === selectedFuzzers.length;
-
-                            return (
-                              <div key={binary} className="space-y-1">
-                                <div
-                                  className={`flex items-center space-x-2 p-2 rounded-md transition-colors ${
-                                    isComplete
-                                      ? "bg-primary/10 border border-primary"
-                                      : selectedCount > 0
-                                        ? "bg-yellow-50 border border-yellow-300"
-                                        : "border border-transparent hover:bg-muted"
-                                  }`}
-                                >
-                                  <Checkbox
-                                    checked={isToggled}
-                                    aria-label={`Toggle ${binary} for selection`}
-                                    onCheckedChange={() =>
-                                      togglePendingBinary(outputFolder, binary)
-                                    }
-                                  />
-                                  <div
-                                    className="flex items-center space-x-2 flex-1 min-w-0 cursor-pointer"
-                                    onClick={() =>
-                                      toggleBinaryExpansion(binary)
-                                    }
-                                  >
-                                    {isExpanded ? (
-                                      <ChevronDown className="h-4 w-4 text-muted-foreground" />
-                                    ) : (
-                                      <ChevronRight className="h-4 w-4 text-muted-foreground" />
-                                    )}
-                                    <span className="flex-1 text-sm font-medium">
-                                      {binary}
-                                    </span>
-                                    <span className="text-xs text-muted-foreground shrink-0">
-                                      Details
-                                    </span>
-                                    <Badge
-                                      variant="outline"
-                                      className="text-xs shrink-0"
+                        {showAdvanced ? (
+                          <ChevronDown className="h-4 w-4 text-muted-foreground" />
+                        ) : (
+                          <ChevronRight className="h-4 w-4 text-muted-foreground" />
+                        )}
+                        <span className="flex-1 font-medium">
+                          Adjust individual reports
+                        </span>
+                        <span className="text-xs text-muted-foreground">
+                          optional
+                        </span>
+                      </button>
+                      {showAdvanced && (
+                        <div className="space-y-2 border-t p-2">
+                          <Input
+                            type="text"
+                            placeholder="Search binaries..."
+                            value={binarySearch}
+                            onChange={(e) => setBinarySearch(e.target.value)}
+                          />
+                          <div className="max-h-96 space-y-1 overflow-y-auto">
+                            {selectedBinaries
+                              .filter((b) =>
+                                b.toLowerCase().includes(binarySearch.toLowerCase()),
+                              )
+                              .map((binary) => {
+                                const expanded = expandedBinaries.has(binary);
+                                const chosen = selectedReports[binary] || {};
+                                const count = Object.keys(chosen).length;
+                                return (
+                                  <div key={binary}>
+                                    <button
+                                      type="button"
+                                      className="flex w-full items-center gap-2 rounded-md p-1.5 text-left hover:bg-muted"
+                                      onClick={() =>
+                                        setExpandedBinaries((prev) => {
+                                          const next = new Set(prev);
+                                          if (next.has(binary)) next.delete(binary);
+                                          else next.add(binary);
+                                          return next;
+                                        })
+                                      }
                                     >
-                                      {selectedCount}/
-                                      {selectedFuzzers?.length || 0}
-                                    </Badge>
-                                    {isComplete && (
-                                      <Check className="h-4 w-4 text-primary shrink-0" />
-                                    )}
-                                  </div>
-                                </div>
-
-                                {isExpanded &&
-                                  selectedFuzzers &&
-                                  selectedFuzzers.length > 0 && (
-                                    <div className="ml-6 space-y-2 py-1">
-                                      {selectedFuzzers.map((fuzzer) => {
-                                        const reportsForFuzzer = (
-                                          reportsByBinaryAndFuzzer[binary]?.[
-                                            fuzzer
-                                          ] || []
-                                        ).filter(
-                                          (path) =>
-                                            getOutputFolderName(path) ===
-                                            outputFolder,
-                                        );
-                                        const selectedReport =
-                                          binaryReports[fuzzer];
-
-                                        if (reportsForFuzzer.length === 0) {
-                                          return (
-                                            <div
-                                              key={fuzzer}
-                                              className="p-2 rounded-md bg-muted/30"
-                                            >
-                                              <div className="text-xs font-medium text-muted-foreground">
-                                                {fuzzer}: No reports available
+                                      {expanded ? (
+                                        <ChevronDown className="h-4 w-4 text-muted-foreground" />
+                                      ) : (
+                                        <ChevronRight className="h-4 w-4 text-muted-foreground" />
+                                      )}
+                                      <span className="flex-1 text-sm">{binary}</span>
+                                      <Badge variant="outline" className="text-xs">
+                                        {count}/{selectedFuzzers.length}
+                                      </Badge>
+                                    </button>
+                                    {expanded && (
+                                      <div className="ml-6 space-y-2 py-1">
+                                        {selectedFuzzers.map((fuzzer) => {
+                                          const options =
+                                            reportsByBinaryAndFuzzer[binary]?.[fuzzer] || [];
+                                          if (options.length === 0) {
+                                            return (
+                                              <div
+                                                key={fuzzer}
+                                                className="text-xs text-muted-foreground"
+                                              >
+                                                {fuzzer}: no report (N/A)
                                               </div>
-                                            </div>
-                                          );
-                                        }
-
-                                        return (
-                                          <div
-                                            key={fuzzer}
-                                            className="border rounded-md p-2 space-y-1"
-                                          >
-                                            <div className="flex items-center justify-between">
+                                            );
+                                          }
+                                          return (
+                                            <div key={fuzzer} className="space-y-1">
                                               <div className="text-xs font-medium">
                                                 {fuzzer}
                                               </div>
-                                              {selectedReport && (
-                                                <Badge
-                                                  variant="secondary"
-                                                  className="text-xs"
-                                                >
-                                                  Selected
-                                                </Badge>
-                                              )}
-                                            </div>
-                                            <div className="space-y-1">
-                                              {reportsForFuzzer.map(
-                                                (reportPath) => {
-                                                  const reportLabel =
-                                                    getReportLabel(reportPath);
-                                                  const isSelected =
-                                                    selectedReport ===
-                                                    reportPath;
-
-                                                  return (
-                                                    <div
-                                                      key={reportPath}
-                                                      className={`flex items-center justify-between p-1.5 rounded transition-colors cursor-pointer ${
-                                                        isSelected
-                                                          ? "bg-primary/10 border border-primary"
-                                                          : "hover:bg-muted/50"
-                                                      }`}
-                                                      onClick={() => {
-                                                        const newValue = {
-                                                          ...field.value,
-                                                        };
-                                                        if (!newValue[binary]) {
-                                                          newValue[binary] = {};
-                                                        }
-
-                                                        if (isSelected) {
-                                                          delete newValue[
-                                                            binary
-                                                          ][fuzzer];
-                                                          if (
-                                                            Object.keys(
-                                                              newValue[binary],
-                                                            ).length === 0
-                                                          ) {
-                                                            delete newValue[
-                                                              binary
-                                                            ];
-                                                          }
-                                                        } else {
-                                                          newValue[binary][
-                                                            fuzzer
-                                                          ] = reportPath;
-                                                        }
-
-                                                        field.onChange(
-                                                          newValue,
-                                                        );
-                                                      }}
-                                                    >
-                                                      <span className="text-xs">
-                                                        {reportLabel}
-                                                      </span>
-                                                      {isSelected ? (
-                                                        <X className="h-3 w-3 text-primary" />
-                                                      ) : (
-                                                        <div className="h-3 w-3" />
-                                                      )}
-                                                    </div>
+                                              <div className="flex flex-wrap gap-1.5">
+                                                {options.map((path) => {
+                                                  const on = chosen[fuzzer] === path;
+                                                  const d = detailsByPath[path];
+                                                  const dur = formatDuration(
+                                                    reportDurations[path],
                                                   );
-                                                },
-                                              )}
+                                                  return (
+                                                    <button
+                                                      key={path}
+                                                      type="button"
+                                                      aria-pressed={on}
+                                                      className={`${chipClass(on)} text-xs`}
+                                                      onClick={() =>
+                                                        setReport(binary, fuzzer, on ? null : path)
+                                                      }
+                                                    >
+                                                      <span className="font-mono">
+                                                        {d?.run_name || path}
+                                                      </span>
+                                                      {dur && (
+                                                        <span className={on ? "opacity-80" : "text-muted-foreground"}>
+                                                          {dur}
+                                                        </span>
+                                                      )}
+                                                    </button>
+                                                  );
+                                                })}
+                                              </div>
                                             </div>
-                                          </div>
-                                        );
-                                      })}
-                                    </div>
-                                  )}
-                              </div>
-                                  );
-                                })}
-                              </div>
-                            </div>
-                              );
-                            },
-                        )}
-                          {filteredBinariesWithoutReports.length > 0 && (
-                            <div className="rounded-md border bg-muted/20 p-2">
-                              <div className="mb-2 flex items-center gap-2 text-xs font-semibold text-muted-foreground">
-                                <span>No report output</span>
-                                <Badge variant="outline" className="text-xs">
-                                  N/A
-                                </Badge>
-                              </div>
-                              <div className="space-y-1">
-                                {filteredBinariesWithoutReports.map((binary) => {
-                                  const isSelected = Object.prototype.hasOwnProperty.call(
-                                    field.value || {},
-                                    binary,
-                                  );
-                                  return (
-                                    <button
-                                      key={binary}
-                                      type="button"
-                                      className={`flex w-full items-center gap-2 rounded-md border p-2 text-left transition-colors ${
-                                        isSelected
-                                          ? "border-primary bg-primary/10"
-                                          : "border-transparent hover:bg-muted"
-                                      }`}
-                                      onClick={() => {
-                                        const newValue = { ...(field.value || {}) };
-                                        if (isSelected) {
-                                          delete newValue[binary];
-                                        } else {
-                                          newValue[binary] = {};
-                                        }
-                                        field.onChange(newValue);
-                                      }}
-                                    >
-                                      <Checkbox checked={isSelected} />
-                                      <span className="flex-1 text-sm font-medium">
-                                        {binary}
-                                      </span>
-                                      <Badge variant="secondary" className="text-xs">
-                                        N/A
-                                      </Badge>
-                                    </button>
-                                  );
-                                })}
-                              </div>
-                            </div>
-                          )}
+                                          );
+                                        })}
+                                      </div>
+                                    )}
+                                  </div>
+                                );
+                              })}
+                          </div>
                         </div>
-                      ) : allBinaries.length > 0 ? (
-                        <p className="text-sm text-muted-foreground">
-                          No binaries match your search
-                        </p>
-                      ) : (
-                        <p className="text-sm text-muted-foreground">
-                          {form.watch("fuzzer")?.length > 0
-                            ? "No binaries available for the selected benchmark"
-                            : "Please select at least one fuzzer first"}
-                        </p>
                       )}
                     </div>
-                    <FormMessage />
-                  </FormItem>
-                );
-              }}
+                  )}
+                </FormItem>
+              )}
             />
           </form>
         </Form>
 
         <SheetFooter className="gap-2">
-          <SheetClose asChild>
+          {selectedBinaries.length > 0 && (
+            <p className="text-xs text-muted-foreground">
+              {selectedBinaries.length} binaries × {selectedFuzzers.length} fuzzers,{" "}
+              {reportCount} reports
+              {missingCells > 0 ? `, ${missingCells} N/A` : ""}
+            </p>
+          )}
+          <div className="flex gap-2">
+            <SheetClose asChild>
+              <Button variant="outline" className="flex-1">
+                Cancel
+              </Button>
+            </SheetClose>
             <Button
-              variant="outline"
-              onClick={() => {
-                form.reset();
-                setBinarySearch("");
-                setExpandedBinaries(new Set());
-                setPendingBinarySelections(new Set());
-              }}
+              type="submit"
+              form="table-form"
+              className="flex-1"
+              disabled={submitting || selectedBinaries.length === 0}
             >
-              Cancel
+              {submitting ? "Generating…" : "Submit"}
             </Button>
-          </SheetClose>
-          <Button type="submit" form="table-form">
-            Submit
-          </Button>
+          </div>
         </SheetFooter>
       </SheetContent>
     </Sheet>

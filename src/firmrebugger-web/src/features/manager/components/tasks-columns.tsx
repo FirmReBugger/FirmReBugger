@@ -142,11 +142,17 @@ export const tasksColumns: ColumnDef<Task>[] = [
     },
     cell: ({ row }) => {
       const status = row.getValue("status") as string;
+      const triaging = row.original.mode === "Triaging";
       const statusConfig = {
-        running: {
-          label: "Running",
-          className: "bg-blue-500 hover:bg-blue-600 text-white",
-        },
+        running: triaging
+          ? {
+              label: "Triaging",
+              className: "bg-violet-500 hover:bg-violet-600 text-white",
+            }
+          : {
+              label: "Fuzzing",
+              className: "bg-blue-500 hover:bg-blue-600 text-white",
+            },
         queued: {
           label: "Queued",
           className: "bg-gray-500 hover:bg-gray-600 text-white",
@@ -172,17 +178,15 @@ export const tasksColumns: ColumnDef<Task>[] = [
         label: status,
         className: "bg-gray-500 text-white",
       };
-      const reasons = Object.entries(row.original.failReasons ?? {});
       return (
         <div className="w-[100px] pl-4">
           <Badge className={config.className}>{config.label}</Badge>
-          {reasons.length > 0 && (
-            <div className="mt-1 text-[10px] leading-tight text-red-500">
-              {reasons
-                .map(([reason, count]) => `${reason.replace(/_/g, " ")} ×${count}`)
-                .join(", ")}
+          {(status === "queued" || status === "stopping") && (
+            <div className="mt-1 text-[10px] leading-tight text-muted-foreground">
+              {triaging ? "triage" : "fuzzing"}
             </div>
           )}
+
         </div>
       );
     },
@@ -399,12 +403,12 @@ export const tasksColumns: ColumnDef<Task>[] = [
           <div className="w-full h-2 bg-muted rounded-full overflow-hidden">
             <div
               className={`h-full transition-all duration-300 ${barColorClass} ${isRunningFuzzing || isRunningTriaging ? "animate-pulse" : ""}`}
-              style={{ width: `${isRunningTriaging ? 100 : progress}%` }}
+              style={{ width: `${progress}%` }}
             />
           </div>
           {status === "running" && mode === "Triaging" && (
             <span className="text-xs text-muted-foreground font-mono whitespace-nowrap">
-              in progress
+              {Math.floor(progress)}% triaged
             </span>
           )}
           {status === "running" && mode !== "Triaging" && (

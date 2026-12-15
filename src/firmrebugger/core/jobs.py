@@ -41,6 +41,7 @@ class JobSpec(BaseModel):
     binary: str
     duration: int
     runs: int
+    cores: int | None = None
     mode: Literal["Fuzzing", "Triaging"]
     run_name: str = ""
     autoQueueTriaging: bool = True
@@ -164,6 +165,7 @@ def serialize_job(view: JobView, now: float) -> dict:
         "coverage": fuzzer_has_coverage(str(get_settings().base_dir), job.fuzzer),
         "binary": job.binary,
         "runs": job.runs,
+        "cores": job.cores,
         "completedRuns": sum(r.state == "succeeded" for r in latest),
         "time": job.duration,
         "status": status,
@@ -257,6 +259,8 @@ def add_jobs(session: Session, specs: list[JobSpec]) -> list[str]:
     for spec in specs:
         if spec.runs < 1:
             raise JobError(f"Invalid runs value for job {spec.job_id}: must be >= 1")
+        if spec.cores is not None and spec.cores < 1:
+            raise JobError(f"Invalid cores value for job {spec.job_id}: must be >= 1")
         if spec.duration < 0:
             raise JobError(
                 f"Invalid duration value for job {spec.job_id}: must be >= 0"
@@ -274,6 +278,7 @@ def add_jobs(session: Session, specs: list[JobSpec]) -> list[str]:
             run_name=spec.run_name,
             duration=spec.duration,
             runs=spec.runs,
+            cores=spec.cores if spec.mode == "Triaging" else None,
             queue_pos=position,
             auto_triage=spec.autoQueueTriaging and spec.mode == "Fuzzing",
             memory_limit=spec.memoryLimit,

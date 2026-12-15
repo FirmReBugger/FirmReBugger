@@ -16,7 +16,10 @@ from firmrebugger.bug_analyzer_utils.common import (
     update_bug_data,
 )
 from firmrebugger.common import get_working_dirs
-from firmrebugger.bug_analyzer_utils.replay_worker import PersistentReplayPool
+from firmrebugger.bug_analyzer_utils.replay_worker import (
+    REPLAY_TIMEOUT_RETRY_FACTOR,
+    PersistentReplayPool,
+)
 
 
 _generated_stats = set()
@@ -213,24 +216,33 @@ def fuzzware_analyzer(
             with replay_pool or nullcontext():
                 with ThreadPoolExecutor(max_workers=num_workers) as executor:
 
+                    not_reproduced = set()
+
                     def _process_seed_with_pool(seed_tuple):
                         time_val, seed_path = seed_tuple
                         full_seed_path = os.path.join(output_path, seed_path)
                         command = f"fuzzware replay -v {shlex.quote(full_seed_path)}"
                         if replay_pool is None:
                             return run_command(command, seed_path, time_val, Crash, 10)
-                        raw = replay_pool.replay(
-                            command,
-                            full_seed_path,
-                            10,
-                            mode="crash" if Crash else "queue",
-                            timing=time_val,
-                        )
-                        if raw.timed_out:
-                            print(
-                                f"[replay_worker] Timeout (10s) exceeded for seed: {seed_path} — skipping."
+                        for limit in (10, 10 * REPLAY_TIMEOUT_RETRY_FACTOR):
+                            raw = replay_pool.replay(
+                                command,
+                                full_seed_path,
+                                limit,
+                                mode="crash" if Crash else "queue",
+                                timing=time_val,
                             )
+                            if not raw.timed_out:
+                                break
+                            print(
+                                f"[replay_worker] Timeout ({limit}s) exceeded for seed: {seed_path}",
+                                file=sys.__stderr__,
+                                flush=True,
+                            )
+                        if raw.timed_out:
                             return seed_path, [], [], time_val, raw.elapsed, []
+                        if Crash and "Exited without crash" in raw.stdout:
+                            not_reproduced.add(seed_path)
                         return parse_replay_output(
                             seed_path,
                             raw.stdout,
@@ -278,6 +290,7 @@ def fuzzware_analyzer(
                                 bugs_triggered=bugs_triggered,
                                 bugs_reached=bugs_reached,
                                 Crash=Crash,
+                                reproduced=seed_path not in not_reproduced,
                             )
                             progress["ungrouped_crashes"] = len(
                                 run_data[0]["ungrouped_crashes"]

@@ -43,6 +43,7 @@ def init_run(campaign_data, run_name):
         campaign_data[run_name] = []
         campaign_data[run_name].append({"ungrouped_crashes": []})
         campaign_data[run_name].append({"multi_raven_crashes": []})
+        campaign_data[run_name].append({"non_reproducible_crashes": []})
     return campaign_data
 
 
@@ -70,7 +71,9 @@ def print_bug_info(run_data):
             )
             if bug["reached"] is None and bug["triggered"] is not None:
                 print(
-                    f"Bug ID: {bug['bug_id']} has no reached time but has triggered time: {bug['triggered']} check Raven"
+                    f"Bug ID: {bug['bug_id']} has no reached time but has triggered time: {bug['triggered']} check Raven",
+                    file=sys.__stderr__,
+                    flush=True,
                 )
                 os._exit(1)
 
@@ -85,6 +88,16 @@ def add_execution_time(all_times, data):
         "input average": round(overall_avg, 2),
         "count": len(all_times),
     }
+
+
+def append_to_non_reproducible_crashes(run_data, crash_path):
+    print(f"Appending non-reproducible crash: {crash_path}")
+    for entry in run_data:
+        if "non_reproducible_crashes" in entry:
+            entry["non_reproducible_crashes"].append(crash_path)
+            return run_data
+    run_data.append({"non_reproducible_crashes": [crash_path]})
+    return run_data
 
 
 # Update bugs that are ungrouped
@@ -257,7 +270,13 @@ def append_raw_crash_data(run_data, bug_id, seed_path):
 
 # Update bug data function
 def update_bug_data(
-    run_data, time_val, seed_path, bugs_reached=None, bugs_triggered=None, Crash=False
+    run_data,
+    time_val,
+    seed_path,
+    bugs_reached=None,
+    bugs_triggered=None,
+    Crash=False,
+    reproduced=True,
 ):
     time_val = int(time_val)
     if bugs_triggered is None:
@@ -278,7 +297,10 @@ def update_bug_data(
     if len(bugs_triggered) > 1 and Crash:
         run_data = append_to_multi_raven_crashes(run_data, seed_path, bugs_triggered)
     if len(bugs_triggered) == 0 and Crash:
-        run_data = append_to_ungrouped_crashes(run_data, seed_path)
+        if reproduced:
+            run_data = append_to_ungrouped_crashes(run_data, seed_path)
+        else:
+            run_data = append_to_non_reproducible_crashes(run_data, seed_path)
     return run_data
 
 
@@ -331,33 +353,56 @@ def get_bench_info(result_dir):
 
 
 # Run seed to get time and reached/triggered info
-def run_command(command, seed_path, time_val, Crash, timeout=None):
-    start = time.time()
-    proc = subprocess.Popen(
-        command,
-        shell=True,
-        text=True,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        start_new_session=True,
-    )
-    try:
-        stdout, stderr = proc.communicate(timeout=timeout)
-        returncode = proc.returncode
-    except subprocess.TimeoutExpired:
-        # Kill the entire process group so the child
-        try:
-            os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
-        except ProcessLookupError:
-            pass
-        proc.communicate()
-        elapsed = time.time() - start
-        print(
-            f"[run_command] Timeout ({timeout}s) exceeded for seed: {seed_path} — skipping."
+def run_command(
+    command,
+    seed_path,
+    time_val,
+    Crash,
+    timeout=None,
+    not_reproduced=None,
+    nonrepro_marker=None,
+    retry_marker=None,
+    retries=5,
+):
+    for _ in range(retries):
+        start = time.time()
+        proc = subprocess.Popen(
+            command,
+            shell=True,
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            start_new_session=True,
         )
-        return seed_path, [], [], time_val, elapsed, []
-    end = time.time()
-    elapsed = end - start
+        try:
+            stdout, stderr = proc.communicate(timeout=timeout)
+            returncode = proc.returncode
+        except subprocess.TimeoutExpired:
+            # Kill the entire process group so the child
+            try:
+                os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            proc.communicate()
+            elapsed = time.time() - start
+            print(
+                f"[run_command] Timeout ({timeout}s) exceeded for seed: {seed_path} — skipping."
+            )
+            return seed_path, [], [], time_val, elapsed, []
+        if callable(retry_marker):
+            if not retry_marker(stdout or "", stderr or ""):
+                break
+        elif not retry_marker or retry_marker not in f"{stdout}{stderr}":
+            break
+    elapsed = time.time() - start
+
+    if (
+        Crash
+        and not_reproduced is not None
+        and nonrepro_marker
+        and (nonrepro_marker in (stdout or "") or nonrepro_marker in (stderr or ""))
+    ):
+        not_reproduced.add(seed_path)
 
     return parse_replay_output(
         seed_path, stdout, stderr, time_val, elapsed, Crash, returncode
@@ -386,16 +431,20 @@ def parse_replay_output(
     structured_output.extend(f"REACHED: {bug_id}" for bug_id in reached_ids or [])
     structured_output.extend(f"TRIGGERED: {bug_id}" for bug_id in triggered_ids or [])
 
+    reached_any = set()
     for line in structured_output:
-        if not triggered_found and "REACHED:" in line:
+        if "REACHED:" in line:
             bug_id = line.split(":", 1)[1].strip()
-            if bug_id not in bugs_reached:
+            reached_any.add(bug_id)
+            if not triggered_found and bug_id not in bugs_reached:
                 bugs_reached.append(bug_id)
         if "TRIGGERED:" in line:
             triggered_found = True
             bug_id = line.split(":", 1)[1].strip()
             if bug_id not in bugs_triggered:
                 bugs_triggered.append(bug_id)
+            if bug_id in reached_any and bug_id not in bugs_reached:
+                bugs_reached.append(bug_id)
         if Crash and "SYSCTL_AIRCR" in line:
             errors.append(seed_path)
     if Crash and "input file not read until end" in stderr:

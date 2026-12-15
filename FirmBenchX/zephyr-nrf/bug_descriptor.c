@@ -188,6 +188,12 @@ bool fifo_contains(uint32_t fifo_addr, uint32_t buf) {
   return false;
 }
 
+uint32_t send_cmd_unsent_buf = 0;
+
+void on_send_cmd_set_sent_cmd() { send_cmd_unsent_buf = reg_state[0]; }
+
+void on_h4_send_queued() { send_cmd_unsent_buf = 0; }
+
 void on_bt_buf_get_cmd_complete_sent_cmd_reuse() {
   report_reached("H44");
   uint32_t tx_buf = frb_mem_read(0x20003034, 4);
@@ -196,7 +202,8 @@ void on_bt_buf_get_cmd_complete_sent_cmd_reuse() {
   uint32_t ref = frb_mem_read(sent_cmd_netbuf + 4, 1);
 
   if (sent_cmd_netbuf == tx_buf || fifo_contains(tx_fifo, sent_cmd_netbuf) ||
-      ref == 0) {
+      sent_cmd_netbuf == send_cmd_unsent_buf ||
+      fifo_contains(0x20002fb4, sent_cmd_netbuf) || ref == 0) {
     sent_cmd_state.bug = true;
     report_detected_triggered("H44");
   }
@@ -331,45 +338,45 @@ void on_le_init_sem_take() {
 
 void on_timeout_callback() {
   // GENERIC-invalid_timeout_callback
-  report_reached("H34");
+  report_reached("FP_H34");
   uint32_t t = reg_state[0];
   uint32_t callback = frb_mem_read(t + 0xc, 4);
   if (callback == 0) {
-    report_detected_triggered("H34");
+    report_detected_triggered("FP_H34");
   }
 }
 
 void on_bt_att_sent() {
   // fixed-Bug-bt_att-resp-timeout-null-ptr
   // https://github.com/zephyrproject-rtos/zephyr/commit/577cd82#diff-3adc165d775d407a3eb6b90da365671eee38ca4e38d9b6f6661abf2975a5161eR2441
-  report_reached("H48");
+  report_reached("FP_H48");
   uint32_t att = reg_state[6];
   if (att == 0) {
-    report_detected_triggered("H48");
+    report_detected_triggered("FP_H48");
   }
 }
 
 void on_bt_att_recv() {
   // fixed-Bug-bt_att-resp-timeout-null-ptr
   // https://github.com/zephyrproject-rtos/zephyr/commit/577cd82#diff-3adc165d775d407a3eb6b90da365671eee38ca4e38d9b6f6661abf2975a5161eR2441
-  report_reached("H48");
+  report_reached("FP_H48");
   uint32_t att_chan = reg_state[6];
   uint32_t att = frb_mem_read(att_chan, 4);
   if (att == 0) {
-    report_detected_triggered("H48");
+    report_detected_triggered("FP_H48");
   }
 }
 
 void on_bt_att_status() {
   // fixed-Bug-bt_att-resp-timeout-null-ptr
   // https://github.com/zephyrproject-rtos/zephyr/commit/577cd82#diff-3adc165d775d407a3eb6b90da365671eee38ca4e38d9b6f6661abf2975a5161eR2441
-  report_reached("H48");
+  report_reached("FP_H48");
   uint32_t ch = reg_state[0];
   uint32_t att_chan = ch - 4;
   uint32_t att = frb_mem_read(att_chan, 4);
 
   if (att == 0) {
-    report_detected_triggered("H48");
+    report_detected_triggered("FP_H48");
   }
 }
 
@@ -392,37 +399,37 @@ void on_bt_conn_add_le_work_init() {
 
 void on_k_delayed_work_init() {
   // GENERIC-delayed_work_init-double-add
-  report_reached("H40");
+  report_reached("FP_H40");
   // GENERIC-delayed_work_init-sys_dnode_is_linked
-  report_reached("H39");
+  report_reached("FP_H39");
   uint32_t work = reg_state[0];
   uint32_t STRU_OFF_work_to_timeout = 0xC;
   uint32_t timeout = work + STRU_OFF_work_to_timeout;
 
   uint32_t timeout_list = 0x20003148;
   if (fifo_contains(timeout_list, timeout)) {
-    report_detected_triggered("H40");
+    report_detected_triggered("FP_H40");
   }
 
   uint32_t next = frb_mem_read(timeout, 4);
   if (next != 0) {
-    report_detected_triggered("H39");
+    report_detected_triggered("FP_H39");
   }
 }
 
 void on_z_add_timeout() {
   // GENERIC-add_timeout-double-add
-  report_reached("H38");
+  report_reached("FP_H38");
   // GENERIC-add_timeout-sys_dnode_is_linked
-  report_reached("H39");
+  report_reached("FP_H39");
   uint32_t to = reg_state[0];
   uint32_t timeout_list = 0x20003148;
   if (fifo_contains(timeout_list, to)) {
-    report_detected_triggered("H38");
+    report_detected_triggered("FP_H38");
   }
   uint32_t next = frb_mem_read(to, 4);
   if (next != 0) {
-    report_detected_triggered("H39");
+    report_detected_triggered("FP_H39");
   }
 }
 
@@ -489,21 +496,21 @@ void on_bt_att_chan_req_send() {
   // one -- so there is no live "double call" path to hit. Left as-is
   // (not deleted) since a build with CONFIG_BT_SMP enabled could still
   // exercise the real historical bug this checks for.
-  report_reached("H50");
+  report_reached("FP_H50");
   uint32_t req = reg_state[4];
   uint32_t buf = frb_mem_read(req + 0x10, 4);
 
   if (buf == 0) {
-    report_detected_triggered("H50");
+    report_detected_triggered("FP_H50");
   }
 }
 
 void on_cmd_data_index() {
   // GENERIC-cmd_data-oob-index
-  report_reached("H51");
+  report_reached("FP_H51");
   uint32_t index = reg_state[0];
   if (index >= 2) {
-    report_detected_triggered("H51");
+    report_detected_triggered("FP_H51");
   }
 }
 
@@ -519,12 +526,12 @@ uint32_t net_buf_simple_headroom(uint32_t buf) {
 
 void on_net_buf_simple_push() {
   // GENERIC-net_buf_simple_push-underflow
-  report_reached("H37");
+  report_reached("FP_H37");
   uint32_t buf = reg_state[0];
   uint32_t len = reg_state[1];
 
   if (net_buf_simple_headroom(buf) < len) {
-    report_detected_triggered("H37");
+    report_detected_triggered("FP_H37");
   }
 }
 
@@ -554,7 +561,74 @@ void on_h4_rx_thread_copy_hdr() {
   }
 }
 
+uint32_t copied_hdr_dst = 0;
+uint32_t copied_hdr_len = 0;
+uint32_t copied_hdr = 0;
+
+void on_copy_hdr_from_rx_thread() {
+  if ((reg_state[14] & ~1u) != 0x00000e6c) {
+    return;
+  }
+  report_reached("FRB77");
+  uint32_t buf = reg_state[0] - 8;
+  copied_hdr_dst = frb_mem_read(reg_state[0], 4) + frb_mem_read(reg_state[0] + 4, 2);
+  copied_hdr_len = reg_state[2] > 4 ? 4 : reg_state[2];
+  copied_hdr = frb_mem_read(reg_state[1], 4);
+  if (buf != frb_mem_read(0x20003010, 4) ||
+      frb_mem_read(0x20003028, 1) == 0 ||
+      frb_mem_read(reg_state[0] + 4, 2) != 0) {
+    report_detected_triggered("FRB77");
+  }
+}
+
+void on_h4_rx_thread_copy_hdr_done() {
+  report_reached("FRB77");
+  if (copied_hdr_len == 0) {
+    return;
+  }
+  uint32_t mask = copied_hdr_len >= 4 ? 0xffffffffu : (1u << (copied_hdr_len * 8)) - 1;
+  if ((frb_mem_read(copied_hdr_dst, 4) & mask) != (copied_hdr & mask)) {
+    report_detected_triggered("FRB77");
+  }
+  copied_hdr_len = 0;
+}
+
+void on_h4_isr_packet_complete() {
+  if (copied_hdr_len == 0) {
+    return;
+  }
+  report_reached("FRB77");
+  uint32_t rx_buf = reg_state[4] != 0 ? frb_mem_read(reg_state[4], 4) : 0;
+  if (rx_buf == 0) {
+    return;
+  }
+  uint32_t data = frb_mem_read(rx_buf + 8, 4);
+  uint32_t len = frb_mem_read(rx_buf + 12, 2);
+  if (copied_hdr_dst >= data && copied_hdr_dst < data + len) {
+    report_detected_triggered("FRB77");
+  }
+}
+
+void on_h4_read_payload_header_present() {
+  report_reached("FRB77");
+  uint32_t rx_buf = frb_mem_read(0x20003010, 4);
+  if (rx_buf != 0 && frb_mem_read(rx_buf + 12, 2) == 0) {
+    report_detected_triggered("FRB77");
+  }
+}
+
+void on_z_arm_svc_number() {
+    report_reached("FP_FRB97");
+    uint32_t pc = frb_mem_read(reg_state[0] + 24, 4);
+    if ((frb_mem_read(pc - 2, 2) & 0xff00u) != 0xdf00u) {
+        report_detected_triggered("FP_FRB97");
+    }
+}
+
 void register_reflection_points() {
+    frb_add_reflection_point(0x000028c6, on_send_cmd_set_sent_cmd);
+    frb_add_reflection_point(0x00000d7a, on_h4_send_queued);
+    frb_add_reflection_point(0x000017d8, on_z_arm_svc_number);
     frb_add_reflection_point(0x0000aff8, on_semaphore_init);
     frb_add_reflection_point(0x00002cf0, on_bt_init);
     frb_add_reflection_point(0x00003644, on_CVE_2021_3329);
@@ -591,6 +665,10 @@ void register_reflection_points() {
     frb_add_reflection_point(0x0000233c, on_cmd_data_index);
     frb_add_reflection_point(0x00002580, on_cmd_data_index);
     frb_add_reflection_point(0x00000fbc, on_h4_read_payload_fifo_read);
+    frb_add_reflection_point(0x00000fbc, on_h4_read_payload_header_present);
     frb_add_reflection_point(0x00000e10, on_h4_rx_thread_get_rx);
     frb_add_reflection_point(0x00000e66, on_h4_rx_thread_copy_hdr);
+    frb_add_reflection_point(0x00000e6c, on_h4_rx_thread_copy_hdr_done);
+    frb_add_reflection_point(0x00000ffa, on_h4_isr_packet_complete);
+    frb_add_reflection_point(0x0000a5f8, on_copy_hdr_from_rx_thread);
 }

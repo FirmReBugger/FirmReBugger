@@ -111,6 +111,10 @@ void H67() {
       report_detected_triggered("H67");
     }
   }
+  if (is_specific_output_site && dst >= PACKETBUF_ALIGNED + PACKETBUF_ALIGNED_LEN &&
+      dst < PACKETBUF_ALIGNED + PACKETBUF_ALIGNED_LEN + 0x1000) {
+    report_detected_triggered("H67");
+  }
 }
 
 void H11() {

@@ -88,7 +88,76 @@ void BUG_FP_FRB75() {
     }
 }
 
+void BUG_FP_FRB84_reached() {
+    report_reached("FP_FRB84");
+}
+
+void BUG_FP_FRB84() {
+    report_reached("FP_FRB84");
+    report_detected_triggered("FP_FRB84");
+}
+
+void BUG_FRB85() {
+    report_reached("FRB85");
+    if (reg_state[0] > 8) {
+        report_detected_triggered("FRB85");
+    }
+}
+
+void BUG_FRB85_store() {
+    if (reg_state[6] >= 8) {
+        report_reached("FRB85");
+        report_detected_triggered("FRB85");
+    }
+}
+
+void BUG_FP_FRB86_reached() {
+    report_reached("FP_FRB86");
+}
+
+void BUG_FP_FRB86() {
+    report_reached("FP_FRB86");
+    report_detected_triggered("FP_FRB86");
+}
+
+void BUG_FP_FRB88_reached() {
+    report_reached("FP_FRB88");
+}
+
+void BUG_FP_FRB88() {
+    report_reached("FP_FRB88");
+    report_detected_triggered("FP_FRB88");
+}
+
+void on_hard_fault_default() {
+    if ((reg_state[14] & 0xfffffff4u) != 0xfffffff0u || (reg_state[14] & 4u)) {
+        return;
+    }
+    uint32_t pc = frb_mem_read(reg_state[13] + 24, 4);
+    if (pc >= 0x00001260u && pc < 0x00001294u) {
+        report_reached("FP_FRB96");
+        report_detected_triggered("FP_FRB96");
+    }
+}
+
+void FRB104() {
+  report_reached("FRB104");
+  uint32_t face = reg_state[0];
+  uint32_t f = frb_mem_read(0x20008808 + 20, 4);
+  int n = 0;
+  while (f && n < 64) {
+    if (f == face) {
+      return;
+    }
+    f = frb_mem_read(f, 4);
+    n++;
+  }
+  report_detected_triggered("FRB104");
+}
+
 void register_reflection_points() {
+    frb_add_reflection_point(0x00013616, FRB104);
+    frb_add_reflection_point(0x00000f44, on_hard_fault_default);
     frb_add_reflection_point(0x0001372a, BUG_MF22);
     frb_add_reflection_point(0x0001356c, BUG_MF20);
     frb_add_reflection_point(0x000168f6, BUG_MF21);
@@ -96,4 +165,13 @@ void register_reflection_points() {
     frb_add_reflection_point(0x00012a8e, BUG_FP_FRB75);
     frb_add_reflection_point(0x0001a0cc, BUG_MF19);
     frb_add_reflection_point(0x00019488, BUG_MF19_flush);
+    frb_add_reflection_point(0x00008a14, BUG_FP_FRB84_reached);
+    frb_add_reflection_point(0x00008a24, BUG_FP_FRB84);
+    frb_add_reflection_point(0x000135ac, BUG_FRB85);
+    frb_add_reflection_point(0x00013a3c, BUG_FRB85);
+    frb_add_reflection_point(0x0000255a, BUG_FRB85_store);
+    frb_add_reflection_point(0x0000ebc0, BUG_FP_FRB86_reached);
+    frb_add_reflection_point(0x0000ec28, BUG_FP_FRB86);
+    frb_add_reflection_point(0x00008bb4, BUG_FP_FRB88_reached);
+    frb_add_reflection_point(0x00008bbe, BUG_FP_FRB88);
 }

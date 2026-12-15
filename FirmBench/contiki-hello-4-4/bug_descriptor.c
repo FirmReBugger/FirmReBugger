@@ -155,6 +155,10 @@ void on_packetbuf_oob_writes() {
       report_detected_triggered("H06");
     }
   }
+  if (is_specific_output_site && dst >= PACKETBUF_ALIGNED + PACKETBUF_ALIGNED_LEN &&
+      dst < PACKETBUF_ALIGNED + PACKETBUF_ALIGNED_LEN + 0x1000) {
+    report_detected_triggered("H06");
+  }
 }
 
 void on_fraginfo_oob_writes() {

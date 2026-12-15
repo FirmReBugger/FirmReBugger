@@ -22,9 +22,7 @@ The corrupted metadata can select beyond the logging severity table, supply an
 invalid format or string pointer, or declare package extents that make the
 packaged-printf decoder write outside the message. Those outcomes permit
 out-of-bounds memory access and corruption of kernel objects and callback
-pointers, causing denial of service or control-flow corruption. The concurrency
-defect is documented by Zephyr's upstream
-[`mpsc_pbuf` fix](https://github.com/zephyrproject-rtos/zephyr/commit/accaebb7080fefbde82e8daf147f23c74f641738).
+pointers, causing denial of service or control-flow corruption.
 
 The packaged-printf decoder does not defend against such corrupted packages.
 `cbpprintf_external` reads a one-byte argument index for every appended string

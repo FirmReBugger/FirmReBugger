@@ -57,6 +57,18 @@ void on_CVE_2021_3321() {
   }
 }
 
+void on_CVE_2021_3321_reassembled() {
+  report_reached("FW63");
+  uint32_t frag = reg_state[5];
+  uint32_t data = frb_mem_read(frag + 0x8, 4);
+  uint32_t len = frb_mem_read(frag + 0xc, 2);
+  uint32_t hdr = (frb_mem_read(data, 1) & 0xf8) == 0xc0 ? 4 : 5;
+
+  if (len < hdr) {
+    report_detected_triggered("FW63");
+  }
+}
+
 void on_preinit_gmac_tx_interrupt() {
   report_reached("FP_FRB30");
   // At queue0_isr+0x10, r4 is eth0_data and r8 is GMAC_ISR. Either a
@@ -102,7 +114,8 @@ void on_dad_timer_submit() {
   // iface_ipv6_dad_init has installed dad_timeout as its handler. This root
   // predicate covers both the later NULL callback and cleared-list-node
   uint32_t dad_timer = frb_symbolize("dad_timer", 0);
-  if (reg_state[1] == dad_timer && frb_mem_read(dad_timer + 0x4, 4) == 0) {
+  uint32_t rs_timer = frb_symbolize("rs_timer", 0);
+  if ((reg_state[1] == dad_timer || reg_state[1] == rs_timer) && frb_mem_read(reg_state[1] + 0x4, 4) == 0) {
     report_detected_triggered("FP_FRB18");
   }
 }
@@ -112,6 +125,7 @@ void register_reflection_points() {
     frb_add_reflection_point(0x0040dfbc, on_CVE_2021_3320);
     frb_add_reflection_point(0x00407918, on_CVE_2021_3322);
     frb_add_reflection_point(0x00404616, on_CVE_2021_3321);
+    frb_add_reflection_point(0x00404826, on_CVE_2021_3321_reassembled);
     frb_add_reflection_point(0x004051c0, on_net_if_config_ipv6_get);
     frb_add_reflection_point(0x0040e76c, on_net_if_ipv6_calc_reachable_time);
     frb_add_reflection_point(0x0040d796, on_preinit_gmac_tx_interrupt);

@@ -25,7 +25,3 @@ fragment data beyond `uip_buf` into the globals that follow it.
 The defect is reachable by any device that can send 6LoWPAN fragments to the
 node: a fragment with a large offset followed by a completing fragment is
 enough.
-
-# Source
-
-CVE-2019-8359, fixed in Contiki-NG PR #972.

@@ -22,7 +22,7 @@ static void report_reached(const char* bug_id) {
 void on_snmp_ber_decode_string_len_header_oob() {
   report_reached("FW59");
   uint32_t input_len = reg_state[4];
-  uint32_t length_octets = reg_state[5];
+  uint32_t length_octets = reg_state[5] & 0x7f;
 
   uint32_t header_octets = length_octets == 0 ? 1 : length_octets;
   if (length_octets <= 4 && (input_len < 2 || header_octets > input_len - 2)) {
@@ -32,8 +32,8 @@ void on_snmp_ber_decode_string_len_header_oob() {
 
 void on_snmp_ber_decode_string_len_buffer_oob() {
   report_reached("FW59");
-  uint32_t decoded_len = reg_state[4];
-  uint32_t remaining_len = reg_state[2];
+  uint32_t decoded_len = frb_mem_read(reg_state[3], 4);
+  uint32_t remaining_len = frb_mem_read(reg_state[1], 4);
 
   if (decoded_len > remaining_len) {
     report_detected_triggered("FW59");
@@ -42,6 +42,15 @@ void on_snmp_ber_decode_string_len_buffer_oob() {
 
 void on_snmp_oid_decode_oid_oob() {
   // fixed-Bug-snmp_oid_decode_oid_oob
+  report_reached("H15");
+  uint32_t slot_offset = reg_state[2] - reg_state[6];
+
+  if (slot_offset >= 64) {
+    report_detected_triggered("H15");
+  }
+}
+
+void on_snmp_oid_decode_oid_terminator_oob() {
   report_reached("H15");
   uint32_t slot_offset = reg_state[2] - reg_state[6];
 
@@ -82,11 +91,28 @@ void on_snmp_oid_copy_oob() {
   }
 }
 
+static void check_ber_integer_value(uint32_t len) {
+  report_reached("FRB89");
+  int32_t remaining = (int32_t)frb_mem_read(reg_state[1], 4);
+  int32_t consumed = len == 0 ? 1 : (int32_t)len;
+  if (remaining >= 0 && remaining < consumed) {
+    report_detected_triggered("FRB89");
+  }
+}
+void on_snmp_ber_decode_integer_value() {
+  check_ber_integer_value(reg_state[4]);
+}
+void on_snmp_ber_decode_unsigned_integer_value() {
+  check_ber_integer_value(reg_state[5]);
+}
 void register_reflection_points() {
     frb_add_reflection_point(0x00205ac6, on_snmp_message_decode_varbind_overflow);
     frb_add_reflection_point(0x00208778, on_snmp_oid_decode_oid_oob);
-    frb_add_reflection_point(0x00208990, on_snmp_ber_decode_string_len_header_oob);
-    frb_add_reflection_point(0x002089cc, on_snmp_ber_decode_string_len_buffer_oob);
+    frb_add_reflection_point(0x002087b4, on_snmp_oid_decode_oid_terminator_oob);
+    frb_add_reflection_point(0x0020898c, on_snmp_ber_decode_string_len_header_oob);
+    frb_add_reflection_point(0x002089c6, on_snmp_ber_decode_string_len_buffer_oob);
     frb_add_reflection_point(0x00208a7c, on_snmp_engine_get_bulk);
     frb_add_reflection_point(0x002087d0, on_snmp_oid_copy_oob);
+    frb_add_reflection_point(0x002088ec, on_snmp_ber_decode_integer_value);
+    frb_add_reflection_point(0x00208938, on_snmp_ber_decode_unsigned_integer_value);
 }

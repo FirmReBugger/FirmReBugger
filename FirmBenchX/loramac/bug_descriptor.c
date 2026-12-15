@@ -112,7 +112,18 @@ void frb69_cbvprintf_corrupt_string_argument() {
   }
 }
 
+void on_z_add_timeout_locked() {
+  if (reg_state[4] != 0x200006b0) {
+    return;
+  }
+  report_reached("FRB98");
+  if (frb_mem_read(reg_state[4], 4) != 0) {
+    report_detected_triggered("FRB98");
+  }
+}
+
 void register_reflection_points() {
+    frb_add_reflection_point(0x0800b6ce, on_z_add_timeout_locked);
     frb_add_reflection_point(0x08006c62, BUG_H18);
     frb_add_reflection_point(0x080085fe, on_LoRaMacCryptoHandleJoinAccept);
     frb_add_reflection_point(0x080081d0, on_GetLastFcntDown);

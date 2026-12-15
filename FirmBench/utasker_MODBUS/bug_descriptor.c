@@ -67,7 +67,15 @@ void BUG_FP_FRB63() {
     }
 }
 
+void BUG_FRB99() {
+    report_reached("FRB99");
+    if ((reg_state[1] & 0xffffu) == 0xffffu) {
+        report_detected_triggered("FRB99");
+    }
+}
+
 void register_reflection_points() {
+    frb_add_reflection_point(0x0800f34e, BUG_FRB99);
     frb_add_reflection_point(0x08011ad4, BUG_FP_FW40);
     frb_add_reflection_point(0x08011b0a, BUG_FP_FW41);
     frb_add_reflection_point(0x08011a48, BUG_FP_FW40);

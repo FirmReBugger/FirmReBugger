@@ -71,7 +71,17 @@ void BUG_MF03() {
     }
 }
 
+extern char *getenv(const char *name);
+
+void BUG_FP_FRB93() {
+    report_reached("FP_FRB93");
+    if (getenv("HOEDUR_BASE_DIR")) {
+        report_detected_triggered("FP_FRB93");
+    }
+}
+
 void register_reflection_points() {
+    frb_add_reflection_point(0x0008405c, BUG_FP_FRB93);
     frb_add_reflection_point(0x00084336, BUG_FW30);
     frb_add_reflection_point(0x00080b12, BUG_FW31);
     frb_add_reflection_point(0x00080b18, BUG_S01);

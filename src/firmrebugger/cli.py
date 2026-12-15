@@ -62,7 +62,21 @@ Note:
 """
 
 
-@click.group(help=HELP_TEXT, context_settings={"help_option_names": ["-h", "--help"]})
+class FrbGroup(click.Group):
+    def invoke(self, ctx):
+        from firmrebugger.base_dir import BaseDirError
+
+        try:
+            return super().invoke(ctx)
+        except BaseDirError as error:
+            raise click.ClickException(str(error)) from None
+
+
+@click.group(
+    cls=FrbGroup,
+    help=HELP_TEXT,
+    context_settings={"help_option_names": ["-h", "--help"]},
+)
 @click.version_option(version="0.1.0")
 def main():
     """FirmReBugger CLI"""

@@ -192,16 +192,9 @@ def _ensure_layout_is_current(base_dir):
 
 
 def get_frb_base_dir(check_layout=True):
-    base_dir = os.environ.get("FIRMREBUGGER_BASE_DIR")
-    if not base_dir:
-        raise EnvironmentError("FIRMREBUGGER_BASE_DIR environment variable is not set.")
-    # Check if 'firmrebugger' folder exists in base_dir
-    base_dir = os.path.abspath(base_dir)
-    firmrebugger_path = os.path.join(base_dir, "src", "firmrebugger")
-    if not os.path.isdir(firmrebugger_path):
-        raise FileNotFoundError(
-            f"'firmrebugger' folder not found in {base_dir}. check FIRMREBUGGER_BASE_DIR is set correctly."
-        )
+    from firmrebugger.base_dir import resolve_base_dir
+
+    base_dir = str(resolve_base_dir())
     if check_layout:
         _ensure_layout_is_current(base_dir)
     return base_dir

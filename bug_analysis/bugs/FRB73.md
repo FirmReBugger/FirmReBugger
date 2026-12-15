@@ -25,8 +25,3 @@ buffer and corrupts adjacent reassembly state or globals.
 
 The defect is reachable by any device that can send 6LoWPAN frames to the
 node.
-
-# Source
-
-The unfragmented case is fixed in Contiki-NG PR #972 (bounds check in
-`uncompress_hdr_iphc`).
