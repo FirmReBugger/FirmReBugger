@@ -3,7 +3,7 @@ bug_id: FRB68
 binary: riot_gnrc_networking
 mcu: CC2538NF53
 cwes: [CWE-125, CWE-476]
-benchmarks: [FirmBench]
+benchmarks: [FirmBench, FirmBenchX]
 status: confirmed
 summary: The `6ctx del` shell branch consumes argv[2] without requiring a context-ID argument, passing an invalid pointer to atoi.
 ---

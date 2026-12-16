@@ -3,7 +3,7 @@ bug_id: FRB91
 binary: riot_gnrc_networking
 mcu: CC2538NF53
 cwes: [CWE-617]
-benchmarks: [FirmBench]
+benchmarks: [FirmBench, FirmBenchX]
 status: confirmed
 summary: The DHCPv6 client asserts that every SOLICIT transmission succeeds, so a packet buffer exhausted by inbound traffic makes sock_udp_send return -ENOMEM and panics the node.
 ---

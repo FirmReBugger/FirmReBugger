@@ -2,7 +2,6 @@
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
-for recipe in mbed-os-CVE-2024-48981 mbed-os-CVE-2024-48982 mbed-os-CVE-2024-48983 \
-              mbed-os-CVE-2024-48985 mbed-os-CVE-2024-48986 mbed-os-ble-gap; do
-    "$ROOT/FirmBenchDMA/$recipe/rebuild/build.sh" "$@"
+for recipe in FirmBenchDMA/mbed-os-ble-gap FirmBenchX/mbed-os-ble-gap; do
+    "$ROOT/$recipe/rebuild/build.sh" "$@"
 done

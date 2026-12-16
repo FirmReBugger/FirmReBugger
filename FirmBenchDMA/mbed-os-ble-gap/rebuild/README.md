@@ -19,7 +19,7 @@ The checked-in `../BLE_GAP.elf` was produced by this recipe, including the
 `default_idle_hook` early return (SHA-256 in `checked-in.sha256`).
 
 `hciTrSerialRxIncoming` is the only hooked function whose code differs from
-the single-CVE builds, because three of the fixes touch it. The ravens in
+GDMA's published single-CVE builds, because three of the fixes touch it. The ravens in
 `../bug_descriptor.c` were re-placed against this binary's disassembly. The
 other hooks (`hciEvtProcessCmdCmpl`, `hciEvtParseVendorSpec`, `WsfMsgAlloc`,
 `WsfMsgDataAlloc`) are instruction-for-instruction the same as in the

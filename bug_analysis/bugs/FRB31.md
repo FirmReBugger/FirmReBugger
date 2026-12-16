@@ -3,7 +3,7 @@ bug_id: FRB31
 binary: riot_gnrc_networking
 mcu: CC2538NF53
 cwes: [CWE-1246]
-benchmarks: [FirmBench]
+benchmarks: [FirmBench, FirmBenchX]
 status: false_positive
 summary: Synthetic CC2538 RF event or error flags that contradict the driver's radio state reach the RF driver's assertions from interrupt context, where the diagnostics exhaust the ISR stack or block on the ETHOS output mutex.
 ---

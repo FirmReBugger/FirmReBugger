@@ -3,7 +3,7 @@ bug_id: FRB94
 binary: riot_gnrc_networking
 mcu: CC2538NF53
 cwes: [CWE-125, CWE-617]
-benchmarks: [FirmBench]
+benchmarks: [FirmBench, FirmBenchX]
 status: confirmed
 summary: The SFR first-fragment forwarding path treats the bytes after an uncompressed-IPv6 dispatch as a full IPv6 header without checking that 40 bytes are present, so a short fragment trips the header-size assertion in gnrc_sixlowpan_frag_vrb_from_route (or, without asserts, reads the destination address past the fragment).
 ---

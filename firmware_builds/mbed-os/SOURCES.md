@@ -21,6 +21,7 @@ Fix commits (mbed-os):
 | CVE-2024-48985 | `92df6292cf3ea36dcb5155ce7a75d8787a255f7a` | Codrio BLE: ignore packet if data allocation fails (#384) |
 | CVE-2024-48986 | `44dabfb15d17526ec5cab31965cc3d593c8e98b2` | Cordio BLE: Dynamically calculate message length (#385) |
 
-The five single-CVE ELFs checked in under `FirmBenchDMA/mbed-os-CVE-*` are
-GDMA's published binaries, and this tooling reproduces their loadable bytes
-exactly.
+GDMA published one binary per CVE, each with a single fix reverted. This
+benchmark instead ships one combined binary with all five fixes reverted
+(`FirmBenchDMA/mbed-os-ble-gap`), like the combined Zephyr/Contiki targets in
+`FirmBench`.

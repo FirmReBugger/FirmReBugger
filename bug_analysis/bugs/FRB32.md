@@ -3,7 +3,7 @@ bug_id: FRB32
 binary: riot_gnrc_networking
 mcu: CC2538NF53
 cwes: [CWE-129, CWE-479, CWE-416]
-benchmarks: [FirmBench]
+benchmarks: [FirmBench, FirmBenchX]
 status: confirmed
 summary: A received 802.15.4 frame whose length byte has the reserved bit 7 set makes cc2538_irq_handler peek the RX FIFO at an index of 128 or more; the failing RFCORE_ASSERT prints from interrupt context, and a contended ETHOS mutex then enqueues the interrupted IPv6 thread as a waiter while it is still runnable, leading to a spurious wakeup and use-after-free packet access.
 ---

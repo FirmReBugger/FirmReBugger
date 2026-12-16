@@ -4,7 +4,7 @@ binary: riot_gnrc_networking
 mcu: CC2538NF53
 cwes: [CWE-476]
 cves: [CVE-2025-66646]
-benchmarks: [FirmBench]
+benchmarks: [FirmBench, FirmBenchX]
 status: confirmed
 summary: gnrc_ipv6_ext_frag_reass strips the 8-byte IPv6 Fragment header with gnrc_pktbuf_mark without checking that any payload remains, so a fragment that ends right after its header leaves a payload snippet whose data pointer is NULL, which reassembly then dereferences.
 ---

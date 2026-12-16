@@ -3,7 +3,7 @@ bug_id: FRB37
 binary: riot_gnrc_networking
 mcu: CC2538NF53
 cwes: [CWE-20, CWE-476]
-benchmarks: [FirmBench]
+benchmarks: [FirmBench, FirmBenchX]
 status: confirmed
 summary: A non-abort SFR first fragment can declare a zero datagram size, causing IPHC receive to clear and then dereference the IPv6 snippet data pointer.
 ---
